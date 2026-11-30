@@ -1,0 +1,13 @@
+{
+  "name": "midplot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "三幕構成（Save the Cat の15ビート）で話を管理する。MCP で Claude から直せて、ブラウザで見られる",
+  "scripts": {
+    "start": "node board.mjs",
+    "mcp": "node mcp.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

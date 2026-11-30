@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>midplot</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="logo">mid<span>plot</span></div>
+    <select id="picker" aria-label="話をえらぶ"></select>
+    <button id="newBtn" class="ghost">＋ 新しい話</button>
+    <div id="live" class="live" title="ファイルの変化を見ている">●</div>
+  </header>
+
+  <main id="main" hidden>
+    <section class="head">
+      <input id="title" class="title" placeholder="タイトル" autocomplete="off">
+      <textarea id="logline" class="logline" rows="1" placeholder="ログライン（この話をひとことで）"></textarea>
+      <div class="progress">
+        <div id="segs" class="segs"></div>
+        <span id="count"></span>
+      </div>
+    </section>
+    <section id="board" class="board"></section>
+  </main>
+
+  <section id="empty" class="empty" hidden>
+    <h1>まだ話がないにぇ</h1>
+    <p>「＋ 新しい話」から作るか、Claude に「midplot で新しい話を作って」と頼んでね。</p>
+  </section>
+
+  <dialog id="newDlg">
+    <form method="dialog" id="newForm">
+      <h2>新しい話</h2>
+      <label>タイトル<input name="title" required autocomplete="off"></label>
+      <label>ファイル名（英小文字・数字・ハイフン）<input name="slug" required pattern="[a-z0-9][a-z0-9\-]*" placeholder="my-story" autocomplete="off"></label>
+      <p id="newErr" class="err"></p>
+      <div class="row">
+        <button value="cancel" formnovalidate class="ghost">やめる</button>
+        <button value="ok" class="primary">作る</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
