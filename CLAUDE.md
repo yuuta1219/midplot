@@ -11,6 +11,6 @@
 - 中身が変わる関数は `touch(plotId)` で plots.updatedAt を進める（画面の自動反映がこれを見ている）
 - スキーマを変えたら `npm run db:generate` でマイグレーションを作る
 - PGlite をアプリの中で直接開かない（Next の開発サーバーのワーカーが同じフォルダを開いて DB が壊れた）。ローカルも `pg` で `npm run dev` が立てる PGlite サーバーにつなぐ
-- MCP からは削除させない
+- MCP からも削除・編集は全部できる。削除のツールは destructiveHint を付ける（プロットの削除は confirm_title でタイトルを確かめる）
 - 直したら `npm test` `npm run typecheck` `npm run lint`。画面を変えたら開いて目で見てから「できた」と言う
 - 公開（デプロイ）は本人が言ったときだけ

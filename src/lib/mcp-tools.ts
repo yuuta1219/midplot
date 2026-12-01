@@ -61,8 +61,9 @@ export function registerTools(server: Server, userId: string) {
     inputSchema: S,
     run: (args: z.infer<S>) => Promise<string>,
     readOnly = false,
+    destructive = false, // 消す・元に戻せない操作（クライアントが実行前に確認を出せる）
   ) => {
-    server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly, destructiveHint: false } }, (async (args: z.infer<S>) => {
+    server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly, destructiveHint: destructive } }, (async (args: z.infer<S>) => {
       try {
         return { content: [{ type: 'text' as const, text: await run(args) }] };
       } catch (e) {
@@ -293,9 +294,9 @@ export function registerTools(server: Server, userId: string) {
     return [
       `# ${map.name}（${MAP_KIND[map.kind]}${map.povCharacterId ? `: ${name(map.povCharacterId)}から見た` : ''}）`,
       map.note && `メモ: ${map.note}`,
-      `人物: ${nodes.map((n) => name(n.characterId)).join('、') || 'なし'}`,
+      `人物（位置 x,y。図は横1000×縦640）: ${nodes.map((n) => `${name(n.characterId)}(${n.x},${n.y}) character_id=${n.characterId}`).join('、') || 'なし'}`,
       '関係:',
-      ...(edges.length ? edges.map((e) => `- ${name(e.fromId)} ${e.mutual ? '⇄' : '→'} ${name(e.toId)}［${KIND_LABEL[e.kind] ?? e.kind}］${e.label}`) : ['（まだない）']),
+      ...(edges.length ? edges.map((e) => `- ${name(e.fromId)} ${e.mutual ? '⇄' : '→'} ${name(e.toId)}［${KIND_LABEL[e.kind] ?? e.kind}］${e.label} relation_id=${e.id}`) : ['（まだない）']),
     ].filter(Boolean).join('\n');
   }, true);
 
@@ -356,6 +357,87 @@ export function registerTools(server: Server, userId: string) {
       const f = await data.updateForeshadow(userId, foreshadow_id, { title, detail, status, ...toInput(rest) });
       return `直した: ${f.title}（${f.status === 'resolved' ? '回収ずみ' : '未回収'}）`;
     });
+
+  // ---- 並べかえ・相関図の編集 ----
+  const dir = z.enum(['up', 'down']).describe('up=1つ前へ / down=1つうしろへ');
+
+  tool('move_chapter', '章を幕の中で1つ前・うしろへ動かす（別の幕へは update_chapter の act）', z.object({ chapter_id: chapterId, direction: dir }),
+    async ({ chapter_id, direction }) => { await data.moveChapter(userId, chapter_id, direction); return '動かした。'; });
+
+  tool('move_episode', '話を章の中で1つ前・うしろへ動かす（別の章へは update_episode の chapter_id）', z.object({ episode_id: episodeId, direction: dir }),
+    async ({ episode_id, direction }) => { await data.moveEpisode(userId, episode_id, direction); return '動かした。'; });
+
+  tool('update_map', '相関図の名前・種類（surface/truth/pov）・だれから見たか・メモを直す',
+    z.object({ map_id: z.string(), name: z.string().optional(), kind: z.enum(['surface', 'truth', 'pov']).optional(), pov_character_id: z.string().nullable().optional(), note: z.string().optional() }),
+    async ({ map_id, name, kind, pov_character_id, note }) => {
+      const m = await ch.updateMap(userId, map_id, { name, kind, povCharacterId: pov_character_id, note });
+      return `直した: ${m.name}（${MAP_KIND[m.kind]}）`;
+    });
+
+  tool('update_relation', '相関図の線を直す（relation_id は read_map でわかる）',
+    z.object({ relation_id: z.string(), kind: z.enum(ch.EDGE_KINDS).optional(), label: z.string().optional(), mutual: z.boolean().optional() }),
+    async ({ relation_id, ...rest }) => { await ch.updateEdge(userId, relation_id, rest); return '直した。'; });
+
+  tool('place_on_map', '相関図に人物を置く・動かす。x（0〜1000）, y（0〜640）を省くと空いていそうな場所に置く',
+    z.object({ map_id: z.string(), character_id: z.string(), x: z.number().optional(), y: z.number().optional() }),
+    async ({ map_id, character_id, x, y }) => {
+      const n = await ch.placeNode(userId, map_id, character_id, x, y);
+      return `置いた: (${n.x}, ${n.y})`;
+    });
+
+  // ---- 削除（元に戻せない） ----
+  tool('delete_plot', 'プロットをまるごと消す（ビート・本文・カード・伏線・人物・相関図も全部消える。元に戻せない）。まちがい防止のため confirm_title にプロットのタイトルをそのまま入れる',
+    z.object({ plot_id: plotId, confirm_title: z.string().describe('消すプロットのタイトル（一字一句同じ）') }),
+    async ({ plot_id, confirm_title }) => {
+      const p = await data.getPlot(userId, plot_id);
+      if (p.title !== confirm_title) throw new Error(`confirm_title がタイトルとちがう。タイトルは「${p.title}」`);
+      await data.deletePlot(userId, plot_id);
+      return `消した: ${p.title}`;
+    }, false, true);
+
+  tool('delete_chapter', '章を消す（中の話も全部消える。元に戻せない）', z.object({ chapter_id: chapterId }), async ({ chapter_id }) => {
+    const c = await data.getChapter(userId, chapter_id);
+    await data.deleteChapter(userId, chapter_id);
+    return `消した: 章「${c.title}」`;
+  }, false, true);
+
+  tool('delete_episode', '話（本文）を消す（元に戻せない）', z.object({ episode_id: episodeId }), async ({ episode_id }) => {
+    const e = await data.getEpisode(userId, episode_id);
+    await data.deleteEpisode(userId, episode_id);
+    return `消した: 話「${e.title}」（${[...e.body].length}字）`;
+  }, false, true);
+
+  tool('delete_scene', 'シーンカードを消す（そのカードに付けた伏線の場所は外れる。元に戻せない）', z.object({ scene_id: z.string() }), async ({ scene_id }) => {
+    const s = await data.getScene(userId, scene_id);
+    await data.deleteScene(userId, scene_id);
+    return `消した: カード「${s.title}」`;
+  }, false, true);
+
+  tool('delete_foreshadow', '伏線を消す（元に戻せない）', z.object({ foreshadow_id: z.string() }), async ({ foreshadow_id }) => {
+    const f = await data.getForeshadow(userId, foreshadow_id);
+    await data.deleteForeshadow(userId, foreshadow_id);
+    return `消した: 伏線「${f.title}」`;
+  }, false, true);
+
+  tool('delete_character', '人物を消す（カード・ビート・相関図からも外れる。元に戻せない）', z.object({ character_id: z.string() }), async ({ character_id }) => {
+    const c = await ch.getCharacter(userId, character_id);
+    await ch.deleteCharacter(userId, character_id);
+    return `消した: ${c.name}`;
+  }, false, true);
+
+  tool('delete_map', '相関図を1つ消す（元に戻せない）', z.object({ map_id: z.string() }), async ({ map_id }) => {
+    const m = await ch.getMap(userId, map_id);
+    await ch.deleteMap(userId, map_id);
+    return `消した: 相関図「${m.name}」`;
+  }, false, true);
+
+  tool('delete_relation', '相関図の線を1本消す（relation_id は read_map でわかる）', z.object({ relation_id: z.string() }), async ({ relation_id }) => {
+    await ch.deleteEdge(userId, relation_id);
+    return '線を消した。';
+  }, false, true);
+
+  tool('remove_from_map', '相関図から人物を外す（その人物の線も消える。人物そのものは消えない）', z.object({ map_id: z.string(), character_id: z.string() }),
+    async ({ map_id, character_id }) => { await ch.removeNode(userId, map_id, character_id); return '図から外した。'; }, false, true);
 }
 
 export const MCP_INSTRUCTIONS = `midplot: 三幕構成（Save the Cat の15ビート）で小説を管理する。
@@ -365,4 +447,6 @@ export const MCP_INSTRUCTIONS = `midplot: 三幕構成（Save the Cat の15ビ�
 - 人物は add_character / update_character。カードには character_ids、ビートには set_beat_characters で付ける
 - 相関図は create_map（表向き・裏・だれかから見た。copy_from_map_id でコピー）と set_relation
 - 場面はシーンカード（add_scene / move_scene）。作中の日時（day/time）を付けると list_scenes order="time" で時系列になる
+- 並べかえは move_scene / move_chapter / move_episode。相関図は update_map / update_relation / place_on_map
+- 削除は delete_*（plot / chapter / episode / scene / foreshadow / character / map / relation）と remove_from_map。元に戻せないので、消す前に何が消えるかを確かめる
 - 直した内容は Web の画面にすぐ出る`;

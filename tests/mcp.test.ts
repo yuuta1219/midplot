@@ -116,3 +116,60 @@ describe('MCP の人物と相関図', () => {
     expect(plot).toContain('中心の人物: 氷室');
   });
 });
+
+describe('MCP の削除と編集', () => {
+  it('どれも消せる・並べかえられる。削除には destructiveHint が付く。プロットはタイトルが合わないと消えない', async () => {
+    const u = await makeUser('me');
+    const other = await makeUser('other');
+    const { token } = await data.createToken(u, 'test');
+    const p = await data.createPlot(u, { title: '名探偵' });
+    const theirs = await data.createPlot(other, { title: 'よそ' });
+    const id = (t: string, key = 'id') => t.match(new RegExp(`${key}=(\\S+)`))![1];
+
+    const tools = (await rpc(token, 'tools/list')).body.result.tools as { name: string; annotations?: { destructiveHint?: boolean } }[];
+    const hint = (n: string) => tools.find((t) => t.name === n)?.annotations?.destructiveHint;
+    expect(hint('delete_episode')).toBe(true);
+    expect(hint('edit_episode')).toBe(false);
+
+    const c1 = id(textOf(await call(token, 'create_chapter', { plot_id: p.id, title: '一' })), 'chapter_id');
+    const c2 = id(textOf(await call(token, 'create_chapter', { plot_id: p.id, title: '二' })), 'chapter_id');
+    await call(token, 'move_chapter', { chapter_id: c2, direction: 'up' });
+    expect((await data.listChapters(u, p.id)).map((c) => c.title)).toEqual(['二', '一']);
+    const e1 = id(textOf(await call(token, 'create_episode', { chapter_id: c1, title: 'a' })), 'episode_id');
+    const e2 = id(textOf(await call(token, 'create_episode', { chapter_id: c1, title: 'b' })), 'episode_id');
+    await call(token, 'move_episode', { episode_id: e2, direction: 'up' });
+    expect((await data.listChapters(u, p.id))[1].episodes.map((e) => e.title)).toEqual(['b', 'a']);
+
+    const ch1 = id(textOf(await call(token, 'add_character', { plot_id: p.id, name: '氷室' })));
+    const ch2 = id(textOf(await call(token, 'add_character', { plot_id: p.id, name: 'ミナト' })));
+    const map = id(textOf(await call(token, 'create_map', { plot_id: p.id, name: '表' })));
+    await call(token, 'set_relation', { map_id: map, from_character_id: ch1, to_character_id: ch2, label: '雇い主' });
+    const rel = id(textOf(await call(token, 'read_map', { map_id: map })), 'relation_id');
+    await call(token, 'update_relation', { relation_id: rel, kind: 'enemy', label: '殺した' });
+    await call(token, 'place_on_map', { map_id: map, character_id: ch1, x: 100, y: 100 });
+    await call(token, 'update_map', { map_id: map, name: '真相', kind: 'truth' });
+    const m = textOf(await call(token, 'read_map', { map_id: map }));
+    expect(m).toContain('# 真相（裏（真相））');
+    expect(m).toContain('氷室(100,100)');
+    expect(m).toContain('［敵対］殺した');
+
+    const sc = id(textOf(await call(token, 'add_scene', { plot_id: p.id, title: 'x' })));
+    const fs = id(textOf(await call(token, 'add_foreshadow', { plot_id: p.id, title: 'y' })));
+    for (const [tool, args] of [
+      ['delete_relation', { relation_id: rel }], ['remove_from_map', { map_id: map, character_id: ch2 }], ['delete_map', { map_id: map }],
+      ['delete_episode', { episode_id: e1 }], ['delete_chapter', { chapter_id: c2 }], ['delete_scene', { scene_id: sc }],
+      ['delete_foreshadow', { foreshadow_id: fs }], ['delete_character', { character_id: ch1 }],
+    ] as const) {
+      const r = await call(token, tool, args);
+      expect(r.isError, `${tool}: ${textOf(r)}`).toBeFalsy();
+    }
+    expect((await data.listChapters(u, p.id)).map((c) => `${c.title}:${c.episodes.length}`)).toEqual(['一:1']);
+    expect(await data.listScenes(u, p.id)).toHaveLength(0);
+
+    expect((await call(token, 'delete_plot', { plot_id: p.id, confirm_title: 'ちがう' })).isError).toBe(true);
+    expect((await call(token, 'delete_plot', { plot_id: theirs.id, confirm_title: 'よそ' })).isError).toBe(true); // よその人のは消せない
+    expect((await call(token, 'delete_plot', { plot_id: p.id, confirm_title: '名探偵' })).isError).toBeFalsy();
+    expect(await data.listPlots(u)).toEqual([]);
+    expect(await data.listPlots(other)).toHaveLength(1);
+  });
+});

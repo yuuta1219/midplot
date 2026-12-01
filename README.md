@@ -55,11 +55,14 @@ Claude Desktop は `mcp-remote` 経由（設定画面に JSON が出る）。
 | `list_characters` / `read_character` / `add_character` / `update_character` | 人物 |
 | `set_beat_characters` | ビートの中心の人物 |
 | `list_maps` / `read_map` / `create_map` / `set_relation` | 相関図（表向き・裏・だれかから見た。コピーも） |
+| `update_map` / `update_relation` / `place_on_map` | 相関図の設定・線・人物の位置を直す |
+| `move_chapter` / `move_episode` | 章・話の並べかえ |
+| `delete_plot` / `delete_chapter` / `delete_episode` / `delete_scene` / `delete_foreshadow` / `delete_character` / `delete_map` / `delete_relation` / `remove_from_map` | 削除（元に戻せない。プロットの削除は `confirm_title` にタイトルを入れる） |
 | `list_foreshadows` / `add_foreshadow` / `update_foreshadow` | 伏線の一覧 / 登録 / 回収・直す |
 | `list_scenes` | シーンカードの一覧（`order="time"` で時系列） |
 | `add_scene` / `update_scene` / `move_scene` | カードを作る / 直す / ビートの中で動かす |
 
-削除は MCP からはできない（画面からだけ）。
+削除のツールには `destructiveHint` が付いているので、クライアントが実行前に確認を出せる。
 
 ## しくみ
 - Next.js 16（App Router）・better-auth（Google）・Drizzle・Postgres（`pg` ドライバー）。CSS は `src/app/globals.css` だけ（Tailwind は使っていない）
