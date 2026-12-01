@@ -8,7 +8,6 @@ import { ACTS, BEATS } from '@/lib/beats';
 import type { PlotFull } from '@/lib/types';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
 
-type Ch = PlotFull['chapters'][number];
 type Episode = { id: string; chapterId: string; title: string; body: string; beatNo: number | null; updatedAt: string; act: number };
 type Sel = { type: 'episode'; id: string } | { type: 'chapter'; id: string } | null;
 
