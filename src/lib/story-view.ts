@@ -78,7 +78,7 @@ export function placeBeat(f: ForeshadowLike, side: Side, chapters: ChapterLike[]
  */
 export function placeColumn(
   f: ForeshadowLike, side: Side, grain: Grain,
-  chapters: (ChapterLike & { position: number })[], scenes: (SceneRef & { position: number; day: number | null; time: string | null })[],
+  chapters: (ChapterLike & { position: number; act?: number })[], scenes: (SceneRef & { position: number; day: number | null; time: string | null })[],
 ): number | null {
   const p = pick(f, side);
   if (grain === 'beat') return placeBeat(f, side, chapters, scenes);
@@ -86,7 +86,7 @@ export function placeColumn(
     const i = inStoryOrder(scenes).findIndex((s) => s.id === p.sceneId);
     return i < 0 ? null : i + 1;
   }
-  const i = [...chapters].sort((a, b) => a.position - b.position).findIndex((c) => c.id === p.chapterId);
+  const i = [...chapters].sort((a, b) => (a.act ?? 0) - (b.act ?? 0) || a.position - b.position).findIndex((c) => c.id === p.chapterId);
   return i < 0 ? null : i + 1;
 }
 

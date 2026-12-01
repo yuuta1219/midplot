@@ -66,17 +66,28 @@ export const beats = pgTable('beats', {
   text: text().notNull().default(''),
 }, (t) => [primaryKey({ columns: [t.plotId, t.no] })]);
 
-/** 本文の章 */
+/** 章（フォルダ）。幕（1〜3）の下にあって、中に話（本文）が入る */
 export const chapters = pgTable('chapters', {
   id: text().primaryKey(),
   plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
-  position: integer().notNull(),
+  act: integer().notNull().default(1), // 第何幕か
+  position: integer().notNull(), // 幕の中での順番
   title: text().notNull(),
-  body: text().notNull().default(''),
-  beatNo: integer(), // どのビートにあたる章か（なくてもいい）
   createdAt: now(),
   updatedAt: now(),
 }, (t) => [index('chapters_plot_idx').on(t.plotId)]);
+
+/** 話（本文）。章の中にある */
+export const episodes = pgTable('episodes', {
+  id: text().primaryKey(),
+  chapterId: text().notNull().references(() => chapters.id, { onDelete: 'cascade' }),
+  position: integer().notNull(), // 章の中での順番
+  title: text().notNull(),
+  body: text().notNull().default(''),
+  beatNo: integer(), // どのビートにあたる話か（なくてもいい）
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index('episodes_chapter_idx').on(t.chapterId)]);
 
 /** 伏線。張る場所 → 回収する場所。ビート・カード・章の3つの単位でそれぞれ持てる */
 export const foreshadows = pgTable('foreshadows', {

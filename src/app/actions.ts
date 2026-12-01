@@ -34,10 +34,10 @@ export const updatePlotInfoAction = async (plotId: string, input: { title?: stri
 export const updateBeatAction = async (plotId: string, no: number, text: string) =>
   run(async (u) => { await data.updateBeat(u, plotId, no, text); return null; });
 
-export const createChapterAction = async (plotId: string, title: string, beat: number | null) =>
-  run(async (u) => (await data.createChapter(u, plotId, { title, beat })).id);
+export const createChapterAction = async (plotId: string, title: string, act: number) =>
+  run(async (u) => (await data.createChapter(u, plotId, { title, act })).id);
 
-export const updateChapterAction = async (chapterId: string, input: { title?: string; body?: string; beat?: number | null }) =>
+export const updateChapterAction = async (chapterId: string, input: { title?: string; act?: number }) =>
   run(async (u) => { await data.updateChapter(u, chapterId, input); return null; });
 
 export const moveChapterAction = async (chapterId: string, dir: 'up' | 'down') =>
@@ -45,6 +45,18 @@ export const moveChapterAction = async (chapterId: string, dir: 'up' | 'down') =
 
 export const deleteChapterAction = async (chapterId: string) =>
   run((u) => data.deleteChapter(u, chapterId).then(() => null));
+
+export const createEpisodeAction = async (chapterId: string, title: string) =>
+  run(async (u) => (await data.createEpisode(u, chapterId, { title })).id);
+
+export const updateEpisodeAction = async (id: string, input: { title?: string; body?: string; beat?: number | null; chapterId?: string }) =>
+  run(async (u) => { await data.updateEpisode(u, id, input); return null; });
+
+export const moveEpisodeAction = async (id: string, dir: 'up' | 'down') =>
+  run((u) => data.moveEpisode(u, id, dir).then(() => null));
+
+export const deleteEpisodeAction = async (id: string) =>
+  run((u) => data.deleteEpisode(u, id).then(() => null));
 
 type ForeshadowForm = {
   title?: string; detail?: string; status?: 'open' | 'resolved';

@@ -39,21 +39,25 @@ describe('MCP', () => {
     expect(init.body.result.serverInfo.name).toBe('midplot');
 
     const tools = (await rpc(token, 'tools/list')).body.result.tools.map((t: { name: string }) => t.name);
-    expect(tools).toEqual(expect.arrayContaining(['read_plot', 'update_beat', 'edit_chapter', 'add_foreshadow']));
+    expect(tools).toEqual(expect.arrayContaining(['read_plot', 'update_beat', 'edit_episode', 'add_foreshadow']));
 
     const created = textOf(await call(token, 'create_plot', { title: '名探偵の育て方' }));
     const plotId = created.match(/id=(\S+)/)![1];
     await call(token, 'update_beat', { plot_id: plotId, beat: 'ミッドポイント', text: '地下で死体' });
     const ch = textOf(await call(token, 'create_chapter', { plot_id: plotId, title: '一日目の夜', body: '雨が降る。', beat: 4 }));
-    const chapterId = ch.match(/id=(\S+)/)![1];
-    await call(token, 'edit_chapter', { chapter_id: chapterId, old_text: '雨', new_text: '赤い雨' });
+    const chapterId = ch.match(/chapter_id=(\S+)/)![1];
+    const tree = textOf(await call(token, 'list_chapters', { plot_id: plotId }));
+    const episodeId = tree.match(/episode_id=(\S+)/)![1];
+    await call(token, 'edit_episode', { episode_id: episodeId, old_text: '雨', new_text: '赤い雨' });
     await call(token, 'add_foreshadow', { plot_id: plotId, title: '白い砂', plant_chapter_id: chapterId, payoff_beat: 'Finale' });
 
     const plot = textOf(await call(token, 'read_plot', { plot_id: plotId }));
     expect(plot).toMatch(/9\. ミッドポイント[\s\S]*地下で死体/);
-    expect(plot).toMatch(/一日目の夜 \[4\. きっかけ\]/);
+    expect(plot).toMatch(/### 第一幕\n- 章1「一日目の夜」（1話・7字）[\s\S]*第1話「一日目の夜」 \[4\. きっかけ\]/);
     expect(plot).toMatch(/\[未回収\] 白い砂[\s\S]*張る: 章「一日目の夜」 → 回収: ビート「14\. フィナーレ」/);
-    expect(textOf(await call(token, 'read_chapter', { chapter_id: chapterId }))).toContain('赤い雨が降る。');
+    expect(textOf(await call(token, 'read_episode', { episode_id: episodeId }))).toMatch(/第一幕・章「一日目の夜」・ビート: 4\. きっかけ[\s\S]*赤い雨が降る。/);
+    const ep2 = textOf(await call(token, 'create_episode', { chapter_id: chapterId, title: '二話目' }));
+    expect(ep2).toMatch(/episode_id=/);
 
     const list = textOf(await call(token, 'list_plots', {}));
     expect(list).toContain('名探偵の育て方');

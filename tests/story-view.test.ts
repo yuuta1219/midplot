@@ -33,7 +33,7 @@ describe('伏線の場所（ビート・カード・章を別々に）', () => {
     const p = await data.createPlot(u, { title: 't' });
     const s1 = await data.createScene(u, p.id, { title: '発見', beat: 9 });
     const s2 = await data.createScene(u, p.id, { title: '解決', beat: 14 });
-    const ch = await data.createChapter(u, p.id, { title: '一章', beat: 4 });
+    const ch = await data.createChapter(u, p.id, { title: '一章', body: '', beat: 4 }); // 中の話のビートが 4
     const f = await data.addForeshadow(u, p.id, { title: '白い砂', plantChapterId: ch.id, payoffSceneId: s2.id });
     // ビートは決めていない → 章・カードのビートから出す
     const chapters = await data.listChapters(u, p.id);

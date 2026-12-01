@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { addForeshadowAction, deleteForeshadowAction, updateForeshadowAction } from '@/app/actions';
-import { BEATS } from '@/lib/beats';
+import { ACTS, BEATS } from '@/lib/beats';
 import { inStoryOrder, type Side } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
@@ -35,7 +35,11 @@ function PlaceRow({ f, side, chapters, scenes, onChange }: {
       <select className="mini" value={chapterId ?? ''} aria-label={`${side === 'plant' ? '張る' : '回収する'}章`}
         onChange={(e) => onChange({ [`${side}ChapterId`]: e.target.value || null })}>
         <option value="">章: 未定</option>
-        {chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+        {ACTS.map((a) => (
+          <optgroup key={a.act} label={a.name}>
+            {chapters.filter((c) => c.act === a.act).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </optgroup>
+        ))}
       </select>
     </div>
   );

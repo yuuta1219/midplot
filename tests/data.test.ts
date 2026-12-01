@@ -26,7 +26,8 @@ describe('プロットと15ビート', () => {
     await expect(data.getPlot(b, p.id)).rejects.toThrow(data.NotFoundError);
     await expect(data.updateBeat(b, p.id, 1, 'x')).rejects.toThrow(data.NotFoundError);
     await expect(data.getChapter(b, ch.id)).rejects.toThrow(data.NotFoundError);
-    await expect(data.updateChapter(b, ch.id, { body: 'x' })).rejects.toThrow(data.NotFoundError);
+    await expect(data.updateChapter(b, ch.id, { title: 'x' })).rejects.toThrow(data.NotFoundError);
+    await expect(data.createEpisode(b, ch.id, { title: 'x' })).rejects.toThrow(data.NotFoundError);
     expect(await data.listPlots(b)).toEqual([]);
   });
 
@@ -40,35 +41,62 @@ describe('プロットと15ビート', () => {
   });
 });
 
-describe('本文の章', () => {
-  it('作る・一部を置きかえる・足す・並べかえる', async () => {
+describe('本文（幕 → 章 → 話）', () => {
+  it('章は幕の中に並ぶ。章に body を渡すと同じ名前の話が入る。ビートからその幕に入る', async () => {
     const u = await makeUser();
     const p = await data.createPlot(u, { title: 't' });
-    const c1 = await data.createChapter(u, p.id, { title: '一', body: '雨が降っていた。猫が鳴いた。', beat: 'オープニング・イメージ' });
-    const c2 = await data.createChapter(u, p.id, { title: '二' });
-    expect(c1.beatNo).toBe(1);
-    expect(c2.position).toBe(c1.position + 1);
-
-    await data.editChapterText(u, c1.id, '猫が鳴いた', '犬が吠えた');
-    await data.appendChapter(u, c1.id, '夜が来た。');
-    expect((await data.getChapter(u, c1.id)).body).toBe('雨が降っていた。犬が吠えた。\n\n夜が来た。');
-
-    await expect(data.editChapterText(u, c1.id, '存在しない', 'x')).rejects.toThrow(/見つからない/);
-    await data.updateChapter(u, c2.id, { body: 'あ、あ、あ' });
-    await expect(data.editChapterText(u, c2.id, 'あ', 'い')).rejects.toThrow(/3 か所/);
-    await data.editChapterText(u, c2.id, 'あ', 'い', true);
-    expect((await data.getChapter(u, c2.id)).body).toBe('い、い、い');
+    const c1 = await data.createChapter(u, p.id, { title: '一', body: '雨が降っていた。', beat: 'オープニング・イメージ' });
+    const c2 = await data.createChapter(u, p.id, { title: '二', act: 1 });
+    const c3 = await data.createChapter(u, p.id, { title: '真相', beat: 13 });
+    expect([c1.act, c2.act, c3.act]).toEqual([1, 1, 3]);
+    let list = await data.listChapters(u, p.id);
+    expect(list.map((c) => `${c.act}:${c.title}:${c.episodes.length}`)).toEqual(['1:一:1', '1:二:0', '3:真相:1']);
+    expect(list[0].beatNo).toBe(1);
+    expect(list[0].chars).toBe(8);
 
     await data.moveChapter(u, c2.id, 'up');
-    expect((await data.listChapters(u, p.id)).map((c) => c.title)).toEqual(['二', '一']);
+    await data.updateChapter(u, c3.id, { act: 2 });
+    list = await data.listChapters(u, p.id);
+    expect(list.map((c) => `${c.act}:${c.title}`)).toEqual(['1:二', '1:一', '2:真相']);
+    await expect(data.updateChapter(u, c3.id, { act: 4 })).rejects.toThrow(/1〜3/);
+  });
+
+  it('話を作る・一部を置きかえる・足す・並べかえる・ほかの章へ移す', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const ch = await data.createChapter(u, p.id, { title: '一' });
+    const ch2 = await data.createChapter(u, p.id, { title: '二' });
+    const e1 = await data.createEpisode(u, ch.id, { title: '第1話', body: '雨が降っていた。猫が鳴いた。', beat: 4 });
+    const e2 = await data.createEpisode(u, ch.id, { title: '第2話' });
+    expect(e2.position).toBe(e1.position + 1);
+
+    await data.editEpisodeText(u, e1.id, '猫が鳴いた', '犬が吠えた');
+    await data.appendEpisode(u, e1.id, '夜が来た。');
+    expect((await data.getEpisode(u, e1.id)).body).toBe('雨が降っていた。犬が吠えた。\n\n夜が来た。');
+    await expect(data.editEpisodeText(u, e1.id, '存在しない', 'x')).rejects.toThrow(/見つからない/);
+    await data.updateEpisode(u, e2.id, { body: 'あ、あ、あ' });
+    await expect(data.editEpisodeText(u, e2.id, 'あ', 'い')).rejects.toThrow(/3 か所/);
+    await data.editEpisodeText(u, e2.id, 'あ', 'い', true);
+    expect((await data.getEpisode(u, e2.id)).body).toBe('い、い、い');
+
+    await data.moveEpisode(u, e2.id, 'up');
+    expect((await data.listChapters(u, p.id))[0].episodes.map((e) => e.title)).toEqual(['第2話', '第1話']);
+    await data.updateEpisode(u, e1.id, { chapterId: ch2.id });
+    const list = await data.listChapters(u, p.id);
+    expect(list.map((c) => c.episodes.map((e) => e.title))).toEqual([['第2話'], ['第1話']]);
+
+    // 章を消すと中の話も消える
+    await data.deleteChapter(u, ch2.id);
+    await expect(data.getEpisode(u, e1.id)).rejects.toThrow(data.NotFoundError);
   });
 
   it('置きかえ文に $ があってもそのまま入る', async () => {
     const u = await makeUser();
     const p = await data.createPlot(u, { title: 't' });
-    const c = await data.createChapter(u, p.id, { title: '一', body: '値段はX' });
-    await data.editChapterText(u, c.id, 'X', '$& と $1');
-    expect((await data.getChapter(u, c.id)).body).toBe('値段は$& と $1');
+    const c = await data.createChapter(u, p.id, { title: '一' });
+    const e = await data.createEpisode(u, c.id, { title: '一', body: '値段はX' });
+    await data.editEpisodeText(u, e.id, 'X', '$& と $1');
+    expect((await data.getEpisode(u, e.id)).body).toBe('値段は$& と $1');
   });
 });
 

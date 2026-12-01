@@ -31,8 +31,9 @@ function columnsFor(grain: Grain, chapters: Ch[], scenes: Sc[]): Col[] {
       return { key: s.id, label: `#${i + 1}`, sub: s.title, act, actStart: i > 0 && act !== null && prevAct !== null && act !== prevAct, title: `#${i + 1} ${s.title}` };
     });
   }
-  return [...chapters].sort((a, b) => a.position - b.position).map((c, i) => ({
-    key: c.id, label: String(i + 1), sub: c.title, act: c.beatNo ? BEATS[c.beatNo - 1].act : null, actStart: false, title: c.title,
+  const list = [...chapters].sort((a, b) => a.act - b.act || a.position - b.position);
+  return list.map((c, i) => ({
+    key: c.id, label: String(i + 1), sub: c.title, act: c.act, actStart: i > 0 && list[i - 1].act !== c.act, title: c.title,
   }));
 }
 
@@ -61,7 +62,7 @@ export function ForeshadowChart({ list, chapters, scenes, onPick }: { list: F[];
 
   // 幕の見出し（ビートとカードのとき。続いている同じ幕をまとめる）
   const actSpans: { act: number; from: number; to: number }[] = [];
-  if (grain !== 'chapter') {
+  {
     cols.forEach((c, i) => {
       const last = actSpans.at(-1);
       if (c.act !== null && last && last.act === c.act && last.to === i) last.to = i + 1;

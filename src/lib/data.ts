@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { BEATS, findBeat } from './beats';
 
-const { plots, beats, chapters, foreshadows, scenes, apiTokens, characters, sceneCharacters, beatCharacters } = schema;
+const { plots, beats, chapters, episodes, foreshadows, scenes, apiTokens, characters, sceneCharacters, beatCharacters } = schema;
 
 export class NotFoundError extends Error {}
 export class InputError extends Error {}
@@ -15,7 +15,6 @@ export type Chapter = typeof chapters.$inferSelect;
 export type Foreshadow = typeof foreshadows.$inferSelect;
 export type Scene = typeof scenes.$inferSelect;
 export type SceneWithCast = Scene & { characterIds: string[] };
-export type ChapterSummary = Omit<Chapter, 'body'> & { chars: number };
 
 export const touch = (plotId: string) => db().update(plots).set({ updatedAt: new Date() }).where(eq(plots.id, plotId));
 
@@ -100,12 +99,31 @@ export async function updateBeat(userId: string, plotId: string, ref: string | n
   return { beat: BEATS[no - 1], text: next };
 }
 
-// ---------------- 本文の章 ----------------
+// ---------------- 章（フォルダ）と話（本文） ----------------
+// 幕（1〜3）→ 章 → 話。章は幕の中で順番を持ち、話は章の中で順番を持つ
 
+export type Episode = typeof episodes.$inferSelect;
+export type EpisodeSummary = Omit<Episode, 'body'> & { chars: number };
+/** 画面と MCP に渡す章の形。beatNo は中の話のビートでいちばん早いもの（伏線の位置などに使う） */
+export type ChapterSummary = Chapter & { beatNo: number | null; chars: number; episodes: EpisodeSummary[] };
+
+function checkAct(act: number | undefined) {
+  if (act !== undefined && ![1, 2, 3].includes(act)) throw new InputError(`幕は 1〜3: ${act}`);
+}
+
+/** 章の一覧（幕 → 章の順。中の話の一覧つき） */
 export async function listChapters(userId: string, plotId: string): Promise<ChapterSummary[]> {
   await getPlot(userId, plotId);
-  const rows = await db().select().from(chapters).where(eq(chapters.plotId, plotId)).orderBy(asc(chapters.position));
-  return rows.map(({ body, ...c }) => ({ ...c, chars: [...body].length }));
+  const rows = await db().select().from(chapters).where(eq(chapters.plotId, plotId));
+  const eps = rows.length ? await db().select().from(episodes).where(inArray(episodes.chapterId, rows.map((r) => r.id))) : [];
+  return rows
+    .sort((x, y) => x.act - y.act || x.position - y.position)
+    .map((c) => {
+      const mine = eps.filter((e) => e.chapterId === c.id).sort((x, y) => x.position - y.position)
+        .map(({ body, ...e }) => ({ ...e, chars: [...body].length }));
+      const beats = mine.map((e) => e.beatNo).filter((v): v is number => v !== null);
+      return { ...c, episodes: mine, chars: mine.reduce((n, e) => n + e.chars, 0), beatNo: beats.length ? Math.min(...beats) : null };
+    });
 }
 
 export async function getChapter(userId: string, chapterId: string): Promise<Chapter> {
@@ -116,55 +134,49 @@ export async function getChapter(userId: string, chapterId: string): Promise<Cha
   return row.c;
 }
 
-export async function createChapter(userId: string, plotId: string, input: { title: string; body?: string; beat?: string | number | null }) {
+async function nextChapterPosition(plotId: string, act: number) {
+  const rows = await db().select({ p: chapters.position }).from(chapters).where(and(eq(chapters.plotId, plotId), eq(chapters.act, act)));
+  return rows.reduce((m, r) => Math.max(m, r.p), 0) + 1;
+}
+
+/** 章を作る。body を渡すと、同じ名前の話を1つ入れて作る（章＝本文として使うとき） */
+export async function createChapter(userId: string, plotId: string, input: { title: string; act?: number; body?: string; beat?: string | number | null }) {
   await getPlot(userId, plotId);
   const title = input.title?.trim();
   if (!title) throw new InputError('章のタイトルを入れて');
-  const [last] = await db().select({ position: chapters.position }).from(chapters)
-    .where(eq(chapters.plotId, plotId)).orderBy(desc(chapters.position)).limit(1);
+  checkAct(input.act);
+  const beat = beatNo(input.beat);
+  const act = input.act ?? (beat ? BEATS[beat - 1].act : 1);
   const id = randomUUID();
-  await db().insert(chapters).values({
-    id, plotId, title, body: input.body ?? '', beatNo: beatNo(input.beat), position: (last?.position ?? 0) + 1,
-  });
+  await db().insert(chapters).values({ id, plotId, title, act, position: await nextChapterPosition(plotId, act) });
+  if (input.body !== undefined || beat) {
+    await db().insert(episodes).values({ id: randomUUID(), chapterId: id, position: 1, title, body: input.body ?? '', beatNo: beat });
+  }
   await touch(plotId);
   return getChapter(userId, id);
 }
 
-export async function updateChapter(userId: string, chapterId: string, input: { title?: string; body?: string; beat?: string | number | null }) {
+export async function updateChapter(userId: string, chapterId: string, input: { title?: string; act?: number }) {
   const c = await getChapter(userId, chapterId);
+  checkAct(input.act);
   const set: Partial<Chapter> = { updatedAt: new Date() };
   if (input.title !== undefined) {
     if (!input.title.trim()) throw new InputError('章のタイトルは空にできない');
     set.title = input.title;
   }
-  if (input.body !== undefined) set.body = input.body;
-  if (input.beat !== undefined) set.beatNo = beatNo(input.beat);
+  if (input.act !== undefined && input.act !== c.act) {
+    set.act = input.act;
+    set.position = await nextChapterPosition(c.plotId, input.act); // 新しい幕のいちばんうしろへ
+  }
   await db().update(chapters).set(set).where(eq(chapters.id, chapterId));
   await touch(c.plotId);
   return getChapter(userId, chapterId);
 }
 
-/** 本文の一部を置きかえる（old_text は本文にちょうど1回だけ出てくること。replaceAll なら全部） */
-export async function editChapterText(userId: string, chapterId: string, oldText: string, newText: string, replaceAll = false) {
-  const c = await getChapter(userId, chapterId);
-  if (!oldText) throw new InputError('置きかえる文（old_text）が空');
-  const hits = c.body.split(oldText).length - 1;
-  if (hits === 0) throw new InputError('置きかえる文が本文に見つからない。read_chapter で今の本文を確かめて');
-  if (hits > 1 && !replaceAll) throw new InputError(`置きかえる文が ${hits} か所ある。前後の文も含めて1か所に絞るか、replace_all を true に`);
-  const body = replaceAll ? c.body.split(oldText).join(newText) : c.body.replace(oldText, () => newText);
-  await updateChapter(userId, chapterId, { body });
-  return { replaced: replaceAll ? hits : 1 };
-}
-
-export async function appendChapter(userId: string, chapterId: string, text: string) {
-  const c = await getChapter(userId, chapterId);
-  const body = c.body ? `${c.body.replace(/\s+$/, '')}\n\n${text.trim()}` : text.trim();
-  return updateChapter(userId, chapterId, { body });
-}
-
+/** 章を幕の中で1つ上・下へ */
 export async function moveChapter(userId: string, chapterId: string, dir: 'up' | 'down') {
   const c = await getChapter(userId, chapterId);
-  const list = await db().select().from(chapters).where(eq(chapters.plotId, c.plotId)).orderBy(asc(chapters.position));
+  const list = await db().select().from(chapters).where(and(eq(chapters.plotId, c.plotId), eq(chapters.act, c.act))).orderBy(asc(chapters.position));
   const i = list.findIndex((x) => x.id === chapterId);
   const j = dir === 'up' ? i - 1 : i + 1;
   if (j < 0 || j >= list.length) return;
@@ -173,10 +185,93 @@ export async function moveChapter(userId: string, chapterId: string, dir: 'up' |
   await touch(c.plotId);
 }
 
+/** 章を消す（中の話も消える） */
 export async function deleteChapter(userId: string, chapterId: string) {
   const c = await getChapter(userId, chapterId);
   await db().delete(chapters).where(eq(chapters.id, chapterId));
   await touch(c.plotId);
+}
+
+export async function getEpisode(userId: string, id: string): Promise<Episode & { plotId: string; act: number }> {
+  const [row] = await db().select({ e: episodes, plotId: chapters.plotId, act: chapters.act }).from(episodes)
+    .innerJoin(chapters, eq(chapters.id, episodes.chapterId))
+    .innerJoin(plots, eq(plots.id, chapters.plotId))
+    .where(and(eq(episodes.id, id), eq(plots.userId, userId)));
+  if (!row) throw new NotFoundError(`話が見つからない: ${id}`);
+  return { ...row.e, plotId: row.plotId, act: row.act };
+}
+
+async function nextEpisodePosition(chapterId: string) {
+  const rows = await db().select({ p: episodes.position }).from(episodes).where(eq(episodes.chapterId, chapterId));
+  return rows.reduce((m, r) => Math.max(m, r.p), 0) + 1;
+}
+
+/** 話を作る（章のいちばんうしろに） */
+export async function createEpisode(userId: string, chapterId: string, input: { title: string; body?: string; beat?: string | number | null }) {
+  const c = await getChapter(userId, chapterId);
+  const title = input.title?.trim();
+  if (!title) throw new InputError('話のタイトルを入れて');
+  const id = randomUUID();
+  await db().insert(episodes).values({ id, chapterId, title, body: input.body ?? '', beatNo: beatNo(input.beat), position: await nextEpisodePosition(chapterId) });
+  await touch(c.plotId);
+  return getEpisode(userId, id);
+}
+
+/** 話を直す。chapterId を変えると、その章のいちばんうしろへ移る */
+export async function updateEpisode(userId: string, id: string, input: { title?: string; body?: string; beat?: string | number | null; chapterId?: string }) {
+  const e = await getEpisode(userId, id);
+  const set: Partial<Episode> = { updatedAt: new Date() };
+  if (input.title !== undefined) {
+    if (!input.title.trim()) throw new InputError('話のタイトルは空にできない');
+    set.title = input.title;
+  }
+  if (input.body !== undefined) set.body = input.body;
+  if (input.beat !== undefined) set.beatNo = beatNo(input.beat);
+  if (input.chapterId !== undefined && input.chapterId !== e.chapterId) {
+    const to = await getChapter(userId, input.chapterId);
+    if (to.plotId !== e.plotId) throw new InputError('ほかのプロットの章には移せない');
+    set.chapterId = to.id;
+    set.position = await nextEpisodePosition(to.id);
+  }
+  await db().update(episodes).set(set).where(eq(episodes.id, id));
+  await touch(e.plotId);
+  return getEpisode(userId, id);
+}
+
+/** 本文の一部を置きかえる（old_text は本文にちょうど1回だけ出てくること。replaceAll なら全部） */
+export async function editEpisodeText(userId: string, id: string, oldText: string, newText: string, replaceAll = false) {
+  const e = await getEpisode(userId, id);
+  if (!oldText) throw new InputError('置きかえる文（old_text）が空');
+  const hits = e.body.split(oldText).length - 1;
+  if (hits === 0) throw new InputError('置きかえる文が本文に見つからない。read_episode で今の本文を確かめて');
+  if (hits > 1 && !replaceAll) throw new InputError(`置きかえる文が ${hits} か所ある。前後の文も含めて1か所に絞るか、replace_all を true に`);
+  const body = replaceAll ? e.body.split(oldText).join(newText) : e.body.replace(oldText, () => newText);
+  await updateEpisode(userId, id, { body });
+  return { replaced: replaceAll ? hits : 1 };
+}
+
+export async function appendEpisode(userId: string, id: string, text: string) {
+  const e = await getEpisode(userId, id);
+  const body = e.body ? `${e.body.replace(/\s+$/, '')}\n\n${text.trim()}` : text.trim();
+  return updateEpisode(userId, id, { body });
+}
+
+/** 話を章の中で1つ上・下へ */
+export async function moveEpisode(userId: string, id: string, dir: 'up' | 'down') {
+  const e = await getEpisode(userId, id);
+  const list = await db().select().from(episodes).where(eq(episodes.chapterId, e.chapterId)).orderBy(asc(episodes.position));
+  const i = list.findIndex((x) => x.id === id);
+  const j = dir === 'up' ? i - 1 : i + 1;
+  if (j < 0 || j >= list.length) return;
+  await db().update(episodes).set({ position: list[j].position }).where(eq(episodes.id, list[i].id));
+  await db().update(episodes).set({ position: list[i].position }).where(eq(episodes.id, list[j].id));
+  await touch(e.plotId);
+}
+
+export async function deleteEpisode(userId: string, id: string) {
+  const e = await getEpisode(userId, id);
+  await db().delete(episodes).where(eq(episodes.id, id));
+  await touch(e.plotId);
 }
 
 // ---------------- 伏線 ----------------

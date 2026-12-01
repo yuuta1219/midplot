@@ -20,9 +20,24 @@ const chapterId = z.string().describe('章の id（list_chapters / read_plot で
 const beatRef = z.union([z.number().int(), z.string()]).describe('ビートの番号（1〜15）か名前（例: "ミッドポイント" / "Midpoint"）');
 const BEAT_LIST = BEATS.map((b) => `${b.no}. ${b.name}（${ACTS[b.act - 1].name}）: ${b.hint}`).join('\n');
 
-function chapterLine(c: data.ChapterSummary) {
-  const beat = c.beatNo ? ` [${beatLabel(c.beatNo)}]` : '';
-  return `- ${c.position}. ${c.title}${beat}（${c.chars}字） id=${c.id}`;
+const episodeId = z.string().describe('話の id（list_chapters / read_plot でわかる）');
+
+/** 幕 → 章 → 話 の木で書く */
+function chapterTree(list: data.ChapterSummary[]) {
+  if (!list.length) return '（まだ章がない。create_chapter で作れる）';
+  const out: string[] = [];
+  for (const a of ACTS) {
+    const mine = list.filter((c) => c.act === a.act);
+    out.push(`### ${a.name}`);
+    if (!mine.length) out.push('（章はまだない）');
+    mine.forEach((c, i) => {
+      out.push(`- 章${i + 1}「${c.title}」（${c.episodes.length}話・${c.chars}字） chapter_id=${c.id}`);
+      c.episodes.forEach((e, j) => {
+        out.push(`  - 第${j + 1}話「${e.title}」${e.beatNo ? ` [${beatLabel(e.beatNo)}]` : ''}（${e.chars}字） episode_id=${e.id}`);
+      });
+    });
+  }
+  return out.join('\n');
 }
 
 function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[], scenes: data.Scene[]) {
@@ -75,7 +90,7 @@ export function registerTools(server: Server, userId: string) {
         out.push(`### ${b.no}. ${b.name}（${b.en}）`, cast + (beats[b.no] || `（まだ空。目安: ${b.hint}）`), '');
       }
     }
-    out.push('## 章', chapters.length ? chapters.map(chapterLine).join('\n') : '（まだない）', '');
+    out.push('## 本文（幕 → 章 → 話）', chapterTree(chapters), '');
     out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters, scenes)).join('\n') : '（まだない）', '');
     out.push(`## シーンカード（語り順・${scenes.length}/40枚）`, scenes.length ? scenes.map((x, i) => sceneLine(x, i + 1, nameOf)).join('\n') : '（まだない）');
     return out.join('\n');
@@ -99,42 +114,57 @@ export function registerTools(server: Server, userId: string) {
       return `${r.beat.no}. ${r.beat.name} を${mode === 'append' ? '足した' : '書きかえた'}。\n\n${r.text}`;
     });
 
-  // ---- 本文 ----
-  tool('list_chapters', '章の一覧（順番・タイトル・どのビートか・字数・id）', z.object({ plot_id: plotId }), async ({ plot_id }) => {
-    const list = await data.listChapters(userId, plot_id);
-    return list.length ? list.map(chapterLine).join('\n') : 'まだ章がない。create_chapter で作れる。';
+  // ---- 本文（幕 → 章 → 話） ----
+  const act = z.number().int().min(1).max(3).describe('第何幕か（1〜3）');
+
+  tool('list_chapters', '本文の目次。幕（1〜3）→ 章 → 話 の木で、id・ビート・字数がわかる', z.object({ plot_id: plotId }), async ({ plot_id }) => {
+    return chapterTree(await data.listChapters(userId, plot_id));
   }, true);
 
-  tool('read_chapter', '章の本文を読む。edit_chapter で直す前に、今の本文をこれで確かめる', z.object({ chapter_id: chapterId }), async ({ chapter_id }) => {
-    const c = await data.getChapter(userId, chapter_id);
-    const beat = c.beatNo ? `ビート: ${beatLabel(c.beatNo)}\n` : '';
-    return `# ${c.title}\n${beat}字数: ${[...c.body].length}\n\n${c.body || '（本文はまだ空）'}`;
-  }, true);
-
-  tool('create_chapter', '章を作る（いちばんうしろに足される）。beat でどのビートの章かを付けられる',
-    z.object({ plot_id: plotId, title: z.string(), body: z.string().optional(), beat: beatRef.optional() }),
+  tool('create_chapter', '章（フォルダ）を作る。act でどの幕に入れるか（省略で第一幕。beat を渡すとそのビートの幕）。body を渡すと同じ名前の話を1つ入れて作る（章＝本文として使うとき）',
+    z.object({ plot_id: plotId, title: z.string(), act: act.optional(), body: z.string().optional(), beat: beatRef.optional() }),
     async ({ plot_id, ...rest }) => {
       const c = await data.createChapter(userId, plot_id, rest);
-      return `作った: ${c.title} id=${c.id}`;
+      return `作った: ${ACTS[c.act - 1].name}の章「${c.title}」 chapter_id=${c.id}`;
     });
 
-  tool('edit_chapter', '章の本文の一部を置きかえる。old_text は本文にちょうど1回だけ出てくる文にする（足りなければ前後の文も含める）。全部置きかえるなら replace_all',
-    z.object({ chapter_id: chapterId, old_text: z.string(), new_text: z.string(), replace_all: z.boolean().optional() }),
-    async ({ chapter_id, old_text, new_text, replace_all }) => {
-      const r = await data.editChapterText(userId, chapter_id, old_text, new_text, replace_all);
+  tool('update_chapter', '章の名前を変える・別の幕へ移す', z.object({ chapter_id: chapterId, title: z.string().optional(), act: act.optional() }),
+    async ({ chapter_id, ...rest }) => {
+      const c = await data.updateChapter(userId, chapter_id, rest);
+      return `直した: ${ACTS[c.act - 1].name}の章「${c.title}」`;
+    });
+
+  tool('create_episode', '章の中に話（本文）を作る（章のいちばんうしろ）。beat でどのビートの話かを付けられる',
+    z.object({ chapter_id: chapterId, title: z.string(), body: z.string().optional(), beat: beatRef.optional() }),
+    async ({ chapter_id, ...rest }) => {
+      const e = await data.createEpisode(userId, chapter_id, rest);
+      return `作った: 話「${e.title}」 episode_id=${e.id}`;
+    });
+
+  tool('read_episode', '話の本文を読む。edit_episode で直す前に、今の本文をこれで確かめる', z.object({ episode_id: episodeId }), async ({ episode_id }) => {
+    const e = await data.getEpisode(userId, episode_id);
+    const c = await data.getChapter(userId, e.chapterId);
+    const beat = e.beatNo ? `・ビート: ${beatLabel(e.beatNo)}` : '';
+    return `# ${e.title}\n${ACTS[c.act - 1].name}・章「${c.title}」${beat}・字数: ${[...e.body].length}\n\n${e.body || '（本文はまだ空）'}`;
+  }, true);
+
+  tool('edit_episode', '話の本文の一部を置きかえる。old_text は本文にちょうど1回だけ出てくる文にする（足りなければ前後の文も含める）。全部置きかえるなら replace_all',
+    z.object({ episode_id: episodeId, old_text: z.string(), new_text: z.string(), replace_all: z.boolean().optional() }),
+    async ({ episode_id, old_text, new_text, replace_all }) => {
+      const r = await data.editEpisodeText(userId, episode_id, old_text, new_text, replace_all);
       return `${r.replaced} か所置きかえた。`;
     });
 
-  tool('append_chapter', '章の本文のうしろに文を足す', z.object({ chapter_id: chapterId, text: z.string() }), async ({ chapter_id, text }) => {
-    const c = await data.appendChapter(userId, chapter_id, text);
-    return `足した。いまの字数: ${[...c.body].length}`;
+  tool('append_episode', '話の本文のうしろに文を足す', z.object({ episode_id: episodeId, text: z.string() }), async ({ episode_id, text }) => {
+    const e = await data.appendEpisode(userId, episode_id, text);
+    return `足した。いまの字数: ${[...e.body].length}`;
   });
 
-  tool('update_chapter', '章のタイトル・本文まるごと・ビートを書きかえる。本文の一部だけなら edit_chapter を使う',
-    z.object({ chapter_id: chapterId, title: z.string().optional(), body: z.string().optional(), beat: beatRef.nullable().optional() }),
-    async ({ chapter_id, ...rest }) => {
-      const c = await data.updateChapter(userId, chapter_id, rest);
-      return `書きかえた: ${c.title}（${[...c.body].length}字）`;
+  tool('update_episode', '話のタイトル・本文まるごと・ビートを書きかえる。chapter_id を渡すとその章へ移す。本文の一部だけなら edit_episode',
+    z.object({ episode_id: episodeId, title: z.string().optional(), body: z.string().optional(), beat: beatRef.nullable().optional(), chapter_id: z.string().optional() }),
+    async ({ episode_id, chapter_id, ...rest }) => {
+      const e = await data.updateEpisode(userId, episode_id, { ...rest, chapterId: chapter_id });
+      return `書きかえた: ${e.title}（${[...e.body].length}字）`;
     });
 
   // ---- シーンカード ----
@@ -330,7 +360,7 @@ export function registerTools(server: Server, userId: string) {
 
 export const MCP_INSTRUCTIONS = `midplot: 三幕構成（Save the Cat の15ビート）で小説を管理する。
 - まず list_plots → read_plot で全体を見る
-- 15ビートは update_beat、本文は章ごとに read_chapter → edit_chapter（一部の置きかえ）/ append_chapter
+- 15ビートは update_beat。本文は 幕 → 章 → 話。list_chapters で目次を見て、read_episode → edit_episode（一部の置きかえ）/ append_episode
 - 伏線は add_foreshadow で登録し、回収したら update_foreshadow で status="resolved"
 - 人物は add_character / update_character。カードには character_ids、ビートには set_beat_characters で付ける
 - 相関図は create_map（表向き・裏・だれかから見た。copy_from_map_id でコピー）と set_relation
