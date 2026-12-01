@@ -328,10 +328,54 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   .progress { flex-wrap: wrap; }
   .progress .segs { flex: 1 1 100%; max-width: none !important; }
   .board-hint { display: none; }
+  .dock-bar, .dock-body { padding-left: 12px; padding-right: 12px; }
   .gantt { grid-template-columns: 110px repeat(15, minmax(40px, 1fr)); min-width: 720px; }
   .scene-form .row2 { grid-template-columns: 1fr; }
   .loose-row .scard { width: 100%; }
 }
+
+/* ---- 感情グラフ ---- */
+.emo { overflow-x: auto; }
+.emo svg { width: 100%; min-width: 640px; height: auto; display: block; }
+.emo-band { fill: color-mix(in srgb, var(--c) 6%, transparent); }
+.emo-act { font-size: 15px; font-weight: 700; fill: var(--c); letter-spacing: .08em; }
+.emo-grid { stroke: var(--line); stroke-width: 1; }
+.emo-zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; }
+.emo-tick { font-size: 15px; fill: var(--muted); }
+.emo-guide { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 6; opacity: .55; }
+.emo-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+.emo-dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; transition: r .1s; }
+.emo-dot.derived { fill: var(--panel); stroke: var(--accent); stroke-width: 2.5; }
+.emo-label { font-size: 14px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+.emo-key { display: inline-block; width: 22px; height: 0; border-top: 3px solid var(--accent); }
+.emo-key.guide { border-top: 2px dashed var(--muted); }
+.emo-key.hollow { width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; }
+.mood-pick { display: flex; gap: 3px; }
+.mood-pick button {
+  flex: 1; padding: 5px 0; font-size: 12px; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; cursor: pointer;
+}
+.mood-pick button.on.pos { background: var(--act1); border-color: var(--act1); color: #fff; }
+.mood-pick button.on.neg { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mood-pick button.on { background: var(--ink); color: var(--bg); }
+.scard-meta .pos { color: var(--act1); border-color: color-mix(in srgb, var(--act1) 50%, var(--line)); }
+.scard-meta .neg { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+
+/* ---- 見るパネル（下から開く） ---- */
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgb(0 0 0 / .15);
+}
+.dock-bar { display: flex; gap: 6px; align-items: center; padding: 8px 24px; max-width: 1400px; margin: 0 auto; overflow-x: auto; }
+.dock-bar .btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.dock-body { height: min(44vh, 420px); overflow: auto; padding: 4px 24px 16px; max-width: 1400px; margin: 0 auto; }
+.dock-body .gantt-wrap { border: 0; padding: 0; background: transparent; }
+.dock-body .emo svg { max-height: calc(min(44vh, 420px) - 64px); }
+body.has-dock { padding-bottom: 56px; }
+body.has-dock.dock-open { padding-bottom: calc(min(44vh, 420px) + 60px); }
+.tl-compact .tl li { padding-top: 6px; padding-bottom: 6px; }
+.tl-compact .tl li::before { top: 13px; }
+.tl-compact .tl-day { margin-bottom: 14px; }
 
 @media (max-width: 900px) {
   .bar { padding: 10px 16px; gap: 6px; flex-wrap: wrap; }

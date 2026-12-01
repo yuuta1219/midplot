@@ -37,7 +37,7 @@ function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[]) {
 function sceneLine(s: data.Scene, order?: number) {
   const when = s.day !== null || s.time ? `［${s.day !== null ? `${s.day}日目` : ''}${s.time ? ` ${s.time}` : ''}］` : '';
   const beat = s.beatNo ? `[${beatLabel(s.beatNo)}]` : '[未配置]';
-  const extra = [s.emotion && `感情 ${s.emotion}`, s.conflict && `対立 ${s.conflict}`].filter(Boolean).join('・');
+  const extra = [s.mood !== null && `気持ち ${s.mood > 0 ? '+' : ''}${s.mood}`, s.emotion && `感情 ${s.emotion}`, s.conflict && `対立 ${s.conflict}`].filter(Boolean).join('・');
   return `- ${order ? `#${order} ` : ''}${beat}${when} ${s.title} id=${s.id}${s.summary ? `\n  ${s.summary.replace(/\n/g, ' ')}` : ''}${extra ? `\n  ${extra}` : ''}`;
 }
 
@@ -141,6 +141,7 @@ export function registerTools(server: Server, userId: string) {
     summary: z.string().optional().describe('何が起きるか'),
     emotion: z.string().optional().describe('感情の変化（例: "+→−"）'),
     conflict: z.string().optional().describe('対立（例: "氷室 ＞＜ やにかわ"）'),
+    mood: z.number().int().min(-5).max(5).nullable().optional().describe('このシーンの終わりの主人公の気持ち −5〜+5（感情グラフに使う）'),
     day: z.number().int().nullable().optional().describe('作中の何日目か（1日目なら 1）'),
     time: z.string().nullable().optional().describe('作中の時刻 "HH:MM"'),
   };

@@ -64,7 +64,7 @@ export const createTokenAction = async (name: string) => run((u) => data.createT
 export const deleteTokenAction = async (id: string) => run((u) => data.deleteToken(u, id).then(() => null));
 
 type SceneForm = {
-  title?: string; summary?: string; emotion?: string; conflict?: string;
+  title?: string; summary?: string; emotion?: string; conflict?: string; mood?: number | null;
   beat?: number | null; day?: number | null; time?: string | null;
 };
 

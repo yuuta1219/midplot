@@ -20,7 +20,7 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
   onSaved: () => void;
 }) {
   const dlg = useRef<HTMLDialogElement>(null);
-  const [f, setF] = useState({ title: '', summary: '', emotion: '', conflict: '', beat: '' as string, day: '', time: '' });
+  const [f, setF] = useState({ title: '', summary: '', emotion: '', conflict: '', mood: '', beat: '' as string, day: '', time: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -30,6 +30,7 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 開くたびにフォームを入れなおす
     setF({
       title: s?.title ?? '', summary: s?.summary ?? '', emotion: s?.emotion ?? '', conflict: s?.conflict ?? '',
+      mood: s?.mood != null ? String(s.mood) : '',
       beat: String(s ? s.beatNo ?? '' : 'newIn' in target ? target.newIn ?? '' : ''),
       day: s?.day != null ? String(s.day) : '', time: s?.time ?? '',
     });
@@ -45,6 +46,7 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
     setBusy(true);
     const input = {
       title: f.title, summary: f.summary, emotion: f.emotion, conflict: f.conflict,
+      mood: f.mood === '' ? null : Number(f.mood),
       day: f.day === '' ? null : Number(f.day), time: f.time || null,
     };
     const beat = f.beat === '' ? null : Number(f.beat);
@@ -79,6 +81,14 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
           </label>
           <label><span className="label">対立（＞＜）</span><input className="field" value={f.conflict} onChange={set('conflict')} placeholder="氷室 ＞＜ やにかわ" /></label>
         </div>
+        <label><span className="label">このシーンの終わりの気持ち（感情グラフ）</span>
+          <div className="mood-pick">
+            {[-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map((v) => (
+              <button type="button" key={v} className={`${String(v) === f.mood ? 'on' : ''}${v < 0 ? ' neg' : v > 0 ? ' pos' : ''}`}
+                onClick={() => setF((x) => ({ ...x, mood: x.mood === String(v) ? '' : String(v) }))}>{v > 0 ? `+${v}` : v}</button>
+            ))}
+          </div>
+        </label>
         <label><span className="label">ビート</span>
           <select className="field" value={f.beat} onChange={set('beat')}>
             <option value="">まだ置かない</option>

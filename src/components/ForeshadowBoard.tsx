@@ -43,6 +43,12 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
   const [view, setView] = useState<'chart' | 'list'>('chart');
   const [editingId, setEditingId] = useState<string | null>(null);
   const dlg = useRef<HTMLDialogElement>(null);
+  // 下のパネルの工程表から来たとき（?f=<id>）は、その伏線の編集を開く
+  useEffect(() => {
+    const f = new URLSearchParams(location.search).get('f');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL は描画のあとでしか読めない
+    if (f) setEditingId(f);
+  }, []);
   useEffect(() => {
     if (editingId && !dlg.current?.open) dlg.current?.showModal();
     if (!editingId && dlg.current?.open) dlg.current.close();

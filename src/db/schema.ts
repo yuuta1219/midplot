@@ -105,6 +105,7 @@ export const scenes = pgTable('scenes', {
   title: text().notNull(),
   summary: text().notNull().default(''),
   emotion: text().notNull().default(''), // 感情の変化（例: "+→−"）
+  mood: integer(), // このシーンの終わりの気持ち（−5〜+5）。感情グラフに使う
   conflict: text().notNull().default(''), // 対立（だれ ＞＜ だれ）
   day: integer(), // 作中の何日目か
   time: text(), // 作中の時刻 "HH:MM"

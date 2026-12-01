@@ -15,6 +15,13 @@
       "when": 1796129052561,
       "tag": "0001_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796129894670,
+      "tag": "0002_scene_mood",
+      "breakpoints": true
     }
   ]
 }

@@ -262,6 +262,7 @@ type SceneInput = {
   summary?: string;
   emotion?: string;
   conflict?: string;
+  mood?: number | null;
   beat?: string | number | null;
   day?: number | null;
   time?: string | null;
@@ -273,6 +274,12 @@ export function normalizeTime(t: string | null | undefined): string | null {
   const m = t.trim().replace('：', ':').match(/^(\d{1,2}):?(\d{2})$/);
   if (!m || Number(m[1]) > 47 || Number(m[2]) > 59) throw new InputError(`時刻は HH:MM で（例: 21:50）: ${t}`);
   return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
+
+function normalizeMood(m: number | null | undefined): number | null | undefined {
+  if (m === undefined || m === null) return m;
+  if (!Number.isInteger(m) || m < -5 || m > 5) throw new InputError(`気持ちは −5〜+5 の整数で: ${m}`);
+  return m;
 }
 
 function normalizeDay(d: number | null | undefined): number | null | undefined {
@@ -317,6 +324,7 @@ export async function createScene(userId: string, plotId: string, input: SceneIn
   await db().insert(scenes).values({
     id, plotId, title, beatNo: beat, position: await nextPosition(plotId, beat),
     summary: input.summary ?? '', emotion: input.emotion ?? '', conflict: input.conflict ?? '',
+    mood: normalizeMood(input.mood) ?? null,
     day: normalizeDay(input.day) ?? null, time: normalizeTime(input.time),
   });
   await touch(plotId);
@@ -333,6 +341,7 @@ export async function updateScene(userId: string, id: string, input: SceneInput)
   if (input.summary !== undefined) set.summary = input.summary;
   if (input.emotion !== undefined) set.emotion = input.emotion;
   if (input.conflict !== undefined) set.conflict = input.conflict;
+  if (input.mood !== undefined) set.mood = normalizeMood(input.mood);
   if (input.day !== undefined) set.day = normalizeDay(input.day);
   if (input.time !== undefined) set.time = normalizeTime(input.time);
   if (input.beat !== undefined) {

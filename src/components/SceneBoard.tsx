@@ -82,8 +82,9 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
       </div>
       <div className="scard-title">{s.title}</div>
       {s.summary && <div className="scard-sum">{s.summary}</div>}
-      {(s.emotion || s.conflict) && (
+      {(s.emotion || s.conflict || s.mood !== null) && (
         <div className="scard-meta">
+          {s.mood !== null && <span className={s.mood > 0 ? 'pos' : s.mood < 0 ? 'neg' : ''}>気持ち {s.mood > 0 ? '+' : ''}{s.mood}</span>}
           {s.emotion && <span>{s.emotion}</span>}
           {s.conflict && <span>{s.conflict}</span>}
         </div>
