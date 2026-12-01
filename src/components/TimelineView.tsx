@@ -36,7 +36,7 @@ export function TimelineView({ initial }: { initial: PlotFull }) {
         <div className="panel" style={{ padding: 14 }}><EmotionGraph scenes={scenes} onPick={pick} /></div>
       </section>
 
-      <SceneEditor plotId={plotId} target={editing} onClose={() => setEditing(null)} onSaved={refresh} />
+      <SceneEditor plotId={plotId} characters={initial.characters} target={editing} onClose={() => setEditing(null)} onSaved={refresh} />
     </main>
   );
 }

@@ -109,11 +109,85 @@ export const scenes = pgTable('scenes', {
   emotion: text().notNull().default(''), // 感情の変化（例: "+→−"）
   mood: integer(), // このシーンの終わりの気持ち（−5〜+5）。感情グラフに使う
   conflict: text().notNull().default(''), // 対立（だれ ＞＜ だれ）
+  povCharacterId: text(), // 視点の人物（characters.id。人物を消したら外す）
   day: integer(), // 作中の何日目か
   time: text(), // 作中の時刻 "HH:MM"
   createdAt: now(),
   updatedAt: now(),
 }, (t) => [index('scenes_plot_idx').on(t.plotId)]);
+
+/** 登場人物 */
+export const characters = pgTable('characters', {
+  id: text().primaryKey(),
+  plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
+  position: integer().notNull(),
+  name: text().notNull(),
+  reading: text().notNull().default(''), // 読み
+  role: text().notNull().default(''), // 役割（主人公・相棒・敵・犯人…）
+  color: text().notNull().default(''), // 印の色（#rrggbb）
+  oneLine: text().notNull().default(''), // ひとことで
+  age: text().notNull().default(''),
+  occupation: text().notNull().default(''),
+  want: text().notNull().default(''), // 欲しいもの（表の目的）
+  need: text().notNull().default(''), // 本当に必要なもの
+  flaw: text().notNull().default(''), // 弱さ・欠点
+  secret: text().notNull().default(''), // 秘密・裏の顔
+  speech: text().notNull().default(''), // 一人称・口調
+  appearance: text().notNull().default(''), // 見た目
+  backstory: text().notNull().default(''), // 過去
+  arcStart: text().notNull().default(''), // 始まりの姿
+  arcEnd: text().notNull().default(''), // 終わりの姿
+  memo: text().notNull().default(''),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index('characters_plot_idx').on(t.plotId)]);
+
+/** カードに出てくる人物 */
+export const sceneCharacters = pgTable('scene_characters', {
+  sceneId: text().notNull().references(() => scenes.id, { onDelete: 'cascade' }),
+  characterId: text().notNull().references(() => characters.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.sceneId, t.characterId] })]);
+
+/** ビートの中心になる人物 */
+export const beatCharacters = pgTable('beat_characters', {
+  plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
+  beatNo: integer().notNull(),
+  characterId: text().notNull().references(() => characters.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.plotId, t.beatNo, t.characterId] })]);
+
+/** 相関図。kind: surface=表向き / truth=裏（真相） / pov=だれかから見た（povCharacterId） */
+export const relationMaps = pgTable('relation_maps', {
+  id: text().primaryKey(),
+  plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  kind: text({ enum: ['surface', 'truth', 'pov'] }).notNull().default('surface'),
+  povCharacterId: text().references(() => characters.id, { onDelete: 'set null' }),
+  note: text().notNull().default(''),
+  position: integer().notNull(),
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index('relation_maps_plot_idx').on(t.plotId)]);
+
+/** 相関図に置いた人物と、その位置 */
+export const mapNodes = pgTable('map_nodes', {
+  mapId: text().notNull().references(() => relationMaps.id, { onDelete: 'cascade' }),
+  characterId: text().notNull().references(() => characters.id, { onDelete: 'cascade' }),
+  x: integer().notNull(),
+  y: integer().notNull(),
+}, (t) => [primaryKey({ columns: [t.mapId, t.characterId] })]);
+
+/** 相関図の線（from → to の関係） */
+export const mapEdges = pgTable('map_edges', {
+  id: text().primaryKey(),
+  mapId: text().notNull().references(() => relationMaps.id, { onDelete: 'cascade' }),
+  fromId: text().notNull().references(() => characters.id, { onDelete: 'cascade' }),
+  toId: text().notNull().references(() => characters.id, { onDelete: 'cascade' }),
+  kind: text().notNull().default('other'), // friend / enemy / love / family / work / secret / other
+  label: text().notNull().default(''),
+  mutual: boolean().notNull().default(false), // 両方向か
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index('map_edges_map_idx').on(t.mapId)]);
 
 /** MCP 用のトークン（ハッシュだけ持つ） */
 export const apiTokens = pgTable('api_tokens', {

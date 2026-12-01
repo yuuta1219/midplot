@@ -1,10 +1,12 @@
 'use client';
 import { useRef, useState } from 'react';
-import { updateBeatAction, updatePlotInfoAction } from '@/app/actions';
+import { setBeatCastAction, updateBeatAction, updatePlotInfoAction } from '@/app/actions';
 import { ACTS, BEATS } from '@/lib/beats';
 import { placeBeat } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
+import { CharacterChips, CharacterPicker } from './CharacterBits';
 import { ForeshadowChips } from './ForeshadowChips';
+import { useViewPrefs, ViewMenu } from './view-prefs';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
 
 export function BeatsBoard({ initial }: { initial: PlotFull }) {
@@ -15,6 +17,15 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
   const [foreshadows, setForeshadows] = useState(initial.foreshadows);
   const [chapters, setChapters] = useState(initial.chapters);
   const [scenes, setScenes] = useState(initial.scenes);
+  const [characters, setCharacters] = useState(initial.characters);
+  const [beatCast, setBeatCast] = useState(initial.beatCast);
+  const [prefs, togglePref] = useViewPrefs('beats');
+
+  const saveCast = async (no: number, ids: string[]) => {
+    setBeatCast((m) => ({ ...m, [no]: ids }));
+    const r = await setBeatCastAction(plotId, no, ids);
+    toast(r.ok ? '保存した' : r.error);
+  };
   const dirty = useRef(new Set<string>()); // 打っている途中の欄（外の変更で上書きしない）
   const saved = useRef({ title: initial.plot.title, logline: initial.plot.logline, beats: { ...initial.beats } });
 
@@ -42,6 +53,8 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
     setForeshadows(fresh.foreshadows);
     setChapters(fresh.chapters);
     setScenes(fresh.scenes);
+    setCharacters(fresh.characters);
+    setBeatCast(fresh.beatCast);
     if (!dirty.current.has('info')) {
       if (fresh.plot.title !== saved.current.title) setTitle(fresh.plot.title);
       if (fresh.plot.logline !== saved.current.logline) setLogline(fresh.plot.logline);
@@ -77,6 +90,8 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
           {BEATS.map((b) => <i key={b.no} className={`a${b.act}${beats[b.no]?.trim() ? ' on' : ''}`} title={`${b.no}. ${b.name}`} />)}
         </div>
         <span>15ビート中 {filled} 書いた</span>
+        <span style={{ flex: 1 }} />
+        <ViewMenu view="beats" prefs={prefs} toggle={togglePref} />
       </div>
 
       <section className="board">
@@ -94,14 +109,20 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
                 return (
                   <article key={b.no} data-beat={b.no} className={`card${beats[b.no]?.trim() ? ' filled' : ''}`}>
                     <header><span className="num">{b.no}</span><span className="name">{b.name}</span><span className="en">{b.en}</span></header>
-                    <div className="hint">{b.hint}</div>
+                    {prefs.hint && <div className="hint">{b.hint}</div>}
                     <AutoTextarea className="autosize" placeholder="ここに書く" value={beats[b.no] ?? ''}
                       onChange={(e) => {
                         setBeats((s) => ({ ...s, [b.no]: e.target.value }));
                         dirty.current.add(String(b.no));
                         save(String(b.no));
                       }} />
-                    <ForeshadowChips plotId={plotId} items={marks} />
+                    {prefs.characters && (
+                      <div className="beat-cast">
+                        <CharacterChips plotId={plotId} ids={beatCast[b.no] ?? []} characters={characters} />
+                        <CharacterPicker characters={characters} value={beatCast[b.no] ?? []} onChange={(ids) => saveCast(b.no, ids)} />
+                      </div>
+                    )}
+                    {prefs.foreshadows && <ForeshadowChips plotId={plotId} items={marks} />}
                   </article>
                 );
               })}

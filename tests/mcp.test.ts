@@ -83,3 +83,32 @@ describe('MCP のシーンカード', () => {
     expect(textOf(await call(token, 'read_plot', { plot_id: p.id }))).toContain('シーンカード（語り順・3/40枚）');
   });
 });
+
+describe('MCP の人物と相関図', () => {
+  it('人物を作ってカード・ビートに付け、相関図を表と裏で作れる', async () => {
+    const u = await makeUser('me');
+    const { token } = await data.createToken(u, 'test');
+    const p = await data.createPlot(u, { title: '名探偵' });
+    const id = (t: string) => t.match(/id=(\S+)/)![1];
+    const himuro = id(textOf(await call(token, 'add_character', { plot_id: p.id, name: '氷室', role: '犯人', secret: 'ミナトを殺した' })));
+    const minato = id(textOf(await call(token, 'add_character', { plot_id: p.id, name: 'ミナト', role: '被害者' })));
+    await call(token, 'add_scene', { plot_id: p.id, title: '殺し', beat: 13, character_ids: [himuro, minato], pov_character_id: himuro });
+    await call(token, 'set_beat_characters', { plot_id: p.id, beat: 'ミッドポイント', character_ids: [himuro] });
+
+    const c = textOf(await call(token, 'read_character', { character_id: himuro }));
+    expect(c).toContain('秘密・裏の顔: ミナトを殺した');
+    expect(c).toContain('出てくるカード: 殺し（視点）');
+    expect(c).toContain('中心になるビート: 9. ミッドポイント');
+
+    const surface = id(textOf(await call(token, 'create_map', { plot_id: p.id, name: '表向き' })));
+    await call(token, 'set_relation', { map_id: surface, from_character_id: himuro, to_character_id: minato, kind: 'work', label: 'マネージャー' });
+    const truth = id(textOf(await call(token, 'create_map', { plot_id: p.id, name: '真相', kind: 'truth', copy_from_map_id: surface })));
+    await call(token, 'set_relation', { map_id: truth, from_character_id: himuro, to_character_id: minato, kind: 'enemy', label: '殺した' });
+    expect(textOf(await call(token, 'read_map', { map_id: surface }))).toContain('氷室 → ミナト［仕事］マネージャー');
+    expect(textOf(await call(token, 'read_map', { map_id: truth }))).toContain('氷室 → ミナト［敵対］殺した');
+    expect(textOf(await call(token, 'list_maps', { plot_id: p.id }))).toMatch(/表向き（表向き）[\s\S]*真相（裏（真相））/);
+    const plot = textOf(await call(token, 'read_plot', { plot_id: p.id }));
+    expect(plot).toContain('- 氷室（犯人）');
+    expect(plot).toContain('中心の人物: 氷室');
+  });
+});

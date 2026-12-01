@@ -13,14 +13,16 @@ export type EditTarget = { scene: SceneData } | { newIn: number | null };
 export const EMOTIONS = ['', '+→+', '+→−', '−→+', '−→−'];
 
 /** カードを作る・直すダイアログ（ボードと時系列の両方で使う） */
-export function SceneEditor({ plotId, target, onClose, onSaved }: {
+export function SceneEditor({ plotId, target, onClose, onSaved, characters = [] }: {
   plotId: string;
+  characters?: PlotFull['characters'];
   target: EditTarget | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const dlg = useRef<HTMLDialogElement>(null);
-  const [f, setF] = useState({ title: '', summary: '', emotion: '', conflict: '', mood: '', beat: '' as string, day: '', time: '' });
+  const [f, setF] = useState({ title: '', summary: '', emotion: '', conflict: '', mood: '', beat: '' as string, day: '', time: '', pov: '' });
+  const [cast, setCast] = useState<string[]>([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -31,9 +33,11 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
     setF({
       title: s?.title ?? '', summary: s?.summary ?? '', emotion: s?.emotion ?? '', conflict: s?.conflict ?? '',
       mood: s?.mood != null ? String(s.mood) : '',
+      pov: s?.povCharacterId ?? '',
       beat: String(s ? s.beatNo ?? '' : 'newIn' in target ? target.newIn ?? '' : ''),
       day: s?.day != null ? String(s.day) : '', time: s?.time ?? '',
     });
+    setCast(s?.characterIds ?? []);
     setErr('');
     if (!dlg.current?.open) dlg.current?.showModal();
   }, [target]);
@@ -47,6 +51,7 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
     const input = {
       title: f.title, summary: f.summary, emotion: f.emotion, conflict: f.conflict,
       mood: f.mood === '' ? null : Number(f.mood),
+      characterIds: cast, povCharacterId: f.pov || null,
       day: f.day === '' ? null : Number(f.day), time: f.time || null,
     };
     const beat = f.beat === '' ? null : Number(f.beat);
@@ -89,6 +94,26 @@ export function SceneEditor({ plotId, target, onClose, onSaved }: {
             ))}
           </div>
         </label>
+        {characters.length > 0 && (
+          <div className="row2">
+            <div><span className="label">出てくる人物</span>
+              <div className="cast-pick">
+                {characters.map((c) => (
+                  <button type="button" key={c.id} className={cast.includes(c.id) ? 'on' : ''} style={{ '--cc': c.color || 'var(--muted)' } as React.CSSProperties}
+                    onClick={() => setCast((x) => (x.includes(c.id) ? x.filter((y) => y !== c.id) : [...x, c.id]))}>
+                    <i />{c.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label><span className="label">視点の人物</span>
+              <select className="field" value={f.pov} onChange={set('pov')}>
+                <option value="">なし</option>
+                {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+          </div>
+        )}
         <label><span className="label">ビート</span>
           <select className="field" value={f.beat} onChange={set('beat')}>
             <option value="">まだ置かない</option>

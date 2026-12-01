@@ -5,7 +5,9 @@ import { BEATS } from '@/lib/beats';
 import { placeBeat } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
 import { flash, toast, usePlotSync } from './common';
+import { CharacterChips } from './CharacterBits';
 import { ForeshadowChips } from './ForeshadowChips';
+import { useViewPrefs, ViewMenu } from './view-prefs';
 import { SceneEditor, sceneWhen, type EditTarget, type SceneData } from './SceneEditor';
 
 // Save the Cat のボードは4段（だいたい10枚ずつ・合わせて40枚）
@@ -26,6 +28,8 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
   const [scenes, setScenes] = useState(initial.scenes);
   const [foreshadows, setForeshadows] = useState(initial.foreshadows);
   const [chapters, setChapters] = useState(initial.chapters);
+  const [characters, setCharacters] = useState(initial.characters);
+  const [prefs, togglePref] = useViewPrefs('board');
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<string | null>(null); // "card:<id>" か "beat:<no>"
@@ -41,6 +45,7 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
     setScenes(fresh.scenes);
     setForeshadows(fresh.foreshadows);
     setChapters(fresh.chapters);
+    setCharacters(fresh.characters);
     requestAnimationFrame(() => changed.forEach((id) => flash(document.querySelector(`[data-scene="${id}"]`))));
   });
 
@@ -75,32 +80,38 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
     },
   });
 
-  const card = (s: SceneData) => (
-    <article key={s.id} data-scene={s.id} draggable
-      className={`scard${dragId === s.id ? ' dragging' : ''}${dropAt === `card:${s.id}` ? ' drop-before' : ''}`}
-      onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDragId(s.id); }}
-      onDragEnd={() => { setDragId(null); setDropAt(null); }}
-      onClick={() => setEditing({ scene: s })}
-      {...dropProps(`card:${s.id}`, s.beatNo, s.id)}>
-      <div className="scard-top">
-        <span className="no">#{storyNo.get(s.id)}</span>
-        {sceneWhen(s) && <span className="when">{sceneWhen(s)}</span>}
-      </div>
-      <div className="scard-title">{s.title}</div>
-      {s.summary && <div className="scard-sum">{s.summary}</div>}
-      {(s.emotion || s.conflict || s.mood !== null) && (
-        <div className="scard-meta">
-          {s.mood !== null && <span className={s.mood > 0 ? 'pos' : s.mood < 0 ? 'neg' : ''}>気持ち {s.mood > 0 ? '+' : ''}{s.mood}</span>}
-          {s.emotion && <span>{s.emotion}</span>}
-          {s.conflict && <span>{s.conflict}</span>}
+  const card = (s: SceneData) => {
+    const showMeta = (prefs.mood && s.mood !== null) || (prefs.emotion && (s.emotion || s.conflict));
+    return (
+      <article key={s.id} data-scene={s.id} draggable
+        className={`scard${dragId === s.id ? ' dragging' : ''}${dropAt === `card:${s.id}` ? ' drop-before' : ''}`}
+        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDragId(s.id); }}
+        onDragEnd={() => { setDragId(null); setDropAt(null); }}
+        onClick={() => setEditing({ scene: s })}
+        {...dropProps(`card:${s.id}`, s.beatNo, s.id)}>
+        <div className="scard-top">
+          <span className="no">#{storyNo.get(s.id)}</span>
+          {prefs.when && sceneWhen(s) && <span className="when">{sceneWhen(s)}</span>}
         </div>
-      )}
-      <ForeshadowChips plotId={plotId} items={[
-        ...foreshadows.filter((f) => f.plantSceneId === s.id).map((f) => ({ f, side: 'plant' as const })),
-        ...foreshadows.filter((f) => f.payoffSceneId === s.id).map((f) => ({ f, side: 'payoff' as const })),
-      ]} />
-    </article>
-  );
+        <div className="scard-title">{s.title}</div>
+        {prefs.summary && s.summary && <div className="scard-sum">{s.summary}</div>}
+        {prefs.characters && <CharacterChips plotId={plotId} ids={s.characterIds} povId={s.povCharacterId} characters={characters} />}
+        {showMeta && (
+          <div className="scard-meta">
+            {prefs.mood && s.mood !== null && <span className={s.mood > 0 ? 'pos' : s.mood < 0 ? 'neg' : ''}>気持ち {s.mood > 0 ? '+' : ''}{s.mood}</span>}
+            {prefs.emotion && s.emotion && <span>{s.emotion}</span>}
+            {prefs.emotion && s.conflict && <span>{s.conflict}</span>}
+          </div>
+        )}
+        {prefs.foreshadows && (
+          <ForeshadowChips plotId={plotId} items={[
+            ...foreshadows.filter((f) => f.plantSceneId === s.id).map((f) => ({ f, side: 'plant' as const })),
+            ...foreshadows.filter((f) => f.payoffSceneId === s.id).map((f) => ({ f, side: 'payoff' as const })),
+          ]} />
+        )}
+      </article>
+    );
+  };
 
   return (
     <main className="page" style={{ paddingTop: 20 }}>
@@ -111,6 +122,7 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
         <span>40枚中 {placed} 枚をボードに置いた</span>
         <span style={{ flex: 1 }} />
         <span className="muted board-hint" style={{ fontSize: 12 }}>ドラッグで動かす・クリックで直す</span>
+        <ViewMenu view="board" prefs={prefs} toggle={togglePref} />
       </div>
 
       <div className="lanes">
@@ -125,10 +137,10 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
                   <div key={no} className={`beat-col${dropAt === `beat:${no}` ? ' drop-end' : ''}`} {...dropProps(`beat:${no}`, no, null)}>
                     <header title={b.hint}><span className="num">{no}</span>{b.name}</header>
                     {/* カードではなく、ビートや章に付けた伏線はビートの列の上に出す */}
-                    <ForeshadowChips plotId={plotId} items={[
+                    {prefs.foreshadows && <ForeshadowChips plotId={plotId} items={[
                       ...foreshadows.filter((f) => !f.plantSceneId && placeBeat(f, 'plant', chapters, scenes) === no).map((f) => ({ f, side: 'plant' as const })),
                       ...foreshadows.filter((f) => !f.payoffSceneId && placeBeat(f, 'payoff', chapters, scenes) === no).map((f) => ({ f, side: 'payoff' as const })),
-                    ]} />
+                    ]} />}
                     {list.map(card)}
                     <button className="add-card" onClick={() => setEditing({ newIn: no })}>＋</button>
                   </div>
@@ -147,7 +159,7 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
         </section>
       </div>
 
-      <SceneEditor plotId={plotId} target={editing} onClose={() => setEditing(null)} onSaved={refresh} />
+      <SceneEditor plotId={plotId} characters={characters} target={editing} onClose={() => setEditing(null)} onSaved={refresh} />
     </main>
   );
 }

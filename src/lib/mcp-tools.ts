@@ -1,6 +1,7 @@
 // MCP のツール。どれも「つないだ人（userId）」のデータだけを触る
 import { z } from 'zod';
 import { ACTS, BEATS, beatLabel } from './beats';
+import * as ch from './characters';
 import * as data from './data';
 import { placeName, type Side } from './story-view';
 
@@ -30,10 +31,11 @@ function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[], sce
   return `- [${mark}] ${f.title} id=${f.id}\n  張る: ${where('plant')} → 回収: ${where('payoff')}${f.detail ? `\n  メモ: ${f.detail}` : ''}`;
 }
 
-function sceneLine(s: data.Scene, order?: number) {
+function sceneLine(s: data.SceneWithCast, order?: number, nameOf?: (id: string) => string) {
   const when = s.day !== null || s.time ? `［${s.day !== null ? `${s.day}日目` : ''}${s.time ? ` ${s.time}` : ''}］` : '';
   const beat = s.beatNo ? `[${beatLabel(s.beatNo)}]` : '[未配置]';
-  const extra = [s.mood !== null && `気持ち ${s.mood > 0 ? '+' : ''}${s.mood}`, s.emotion && `感情 ${s.emotion}`, s.conflict && `対立 ${s.conflict}`].filter(Boolean).join('・');
+  const cast = nameOf && s.characterIds.length ? `人物 ${s.characterIds.map(nameOf).join('、')}${s.povCharacterId ? `（視点: ${nameOf(s.povCharacterId)}）` : ''}` : '';
+  const extra = [cast, s.mood !== null && `気持ち ${s.mood > 0 ? '+' : ''}${s.mood}`, s.emotion && `感情 ${s.emotion}`, s.conflict && `対立 ${s.conflict}`].filter(Boolean).join('・');
   return `- ${order ? `#${order} ` : ''}${beat}${when} ${s.title} id=${s.id}${s.summary ? `\n  ${s.summary.replace(/\n/g, ' ')}` : ''}${extra ? `\n  ${extra}` : ''}`;
 }
 
@@ -62,17 +64,20 @@ export function registerTools(server: Server, userId: string) {
   }, true);
 
   tool('read_plot', 'プロットの全体を読む: ログライン・15ビートの本文・章の一覧（本文は含まない）・伏線。直す前にまずこれで全体を見る', z.object({ plot_id: plotId }), async ({ plot_id }) => {
-    const { plot, beats, chapters, foreshadows, scenes } = await data.getPlotFull(userId, plot_id);
+    const { plot, beats, chapters, foreshadows, scenes, characters, beatCast } = await data.getPlotFull(userId, plot_id);
+    const nameOf = (id: string) => characters.find((c) => c.id === id)?.name ?? '?';
     const out = [`# ${plot.title}`, `ログライン: ${plot.logline || '（まだ空）'}`, `画面: ${appUrl()}/plots/${plot.id}`, ''];
+    out.push('## 登場人物', characters.length ? characters.map((c) => `- ${c.name}${c.role ? `（${c.role}）` : ''}${c.oneLine ? `: ${c.oneLine}` : ''} id=${c.id}`).join('\n') : '（まだない）', '');
     for (const a of ACTS) {
       out.push(`## ${a.name}`);
       for (const b of BEATS.filter((x) => x.act === a.act)) {
-        out.push(`### ${b.no}. ${b.name}（${b.en}）`, beats[b.no] || `（まだ空。目安: ${b.hint}）`, '');
+        const cast = beatCast[b.no]?.length ? `中心の人物: ${beatCast[b.no].map(nameOf).join('、')}\n` : '';
+        out.push(`### ${b.no}. ${b.name}（${b.en}）`, cast + (beats[b.no] || `（まだ空。目安: ${b.hint}）`), '');
       }
     }
     out.push('## 章', chapters.length ? chapters.map(chapterLine).join('\n') : '（まだない）', '');
     out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters, scenes)).join('\n') : '（まだない）', '');
-    out.push(`## シーンカード（語り順・${scenes.length}/40枚）`, scenes.length ? scenes.map((x, i) => sceneLine(x, i + 1)).join('\n') : '（まだない）');
+    out.push(`## シーンカード（語り順・${scenes.length}/40枚）`, scenes.length ? scenes.map((x, i) => sceneLine(x, i + 1, nameOf)).join('\n') : '（まだない）');
     return out.join('\n');
   }, true);
 
@@ -138,6 +143,8 @@ export function registerTools(server: Server, userId: string) {
     emotion: z.string().optional().describe('感情の変化（例: "+→−"）'),
     conflict: z.string().optional().describe('対立（例: "氷室 ＞＜ やにかわ"）'),
     mood: z.number().int().min(-5).max(5).nullable().optional().describe('このシーンの終わりの主人公の気持ち −5〜+5（感情グラフに使う）'),
+    character_ids: z.array(z.string()).optional().describe('出てくる人物の id（list_characters でわかる）。渡すと入れかわる'),
+    pov_character_id: z.string().nullable().optional().describe('視点の人物の id'),
     day: z.number().int().nullable().optional().describe('作中の何日目か（1日目なら 1）'),
     time: z.string().nullable().optional().describe('作中の時刻 "HH:MM"'),
   };
@@ -145,24 +152,25 @@ export function registerTools(server: Server, userId: string) {
   tool('list_scenes', 'シーンカード（Save the Cat のボードの40枚）の一覧。order="story" で語り順、"time" で作中の時刻の順（時系列）',
     z.object({ plot_id: plotId, order: z.enum(['story', 'time']).optional() }),
     async ({ plot_id, order }) => {
-      const list = await data.listScenes(userId, plot_id);
+      const [list, cast] = await Promise.all([data.listScenes(userId, plot_id), ch.listCharacters(userId, plot_id)]);
       if (!list.length) return 'まだカードがない。add_scene で作れる。';
+      const nameOf = (id: string) => cast.find((c) => c.id === id)?.name ?? '?';
       const storyNo = new Map(list.map((s, i) => [s.id, i + 1]));
       const shown = order === 'time' ? data.sortByStoryTime(list) : list;
-      return shown.map((s) => sceneLine(s, storyNo.get(s.id))).join('\n') + (order === 'time' ? '\n（#は語り順）' : '');
+      return shown.map((s) => sceneLine(s, storyNo.get(s.id), nameOf)).join('\n') + (order === 'time' ? '\n（#は語り順）' : '');
     }, true);
 
   tool('add_scene', 'シーンカードを作る。beat を付けるとボードのそのビートのいちばんうしろに置く。day/time で作中の日時を付けると時系列表に出る',
     z.object({ plot_id: plotId, title: z.string(), beat: beatRef.nullable().optional(), ...sceneFields }),
-    async ({ plot_id, ...rest }) => {
-      const s = await data.createScene(userId, plot_id, rest);
+    async ({ plot_id, character_ids, pov_character_id, ...rest }) => {
+      const s = await data.createScene(userId, plot_id, { ...rest, characterIds: character_ids, povCharacterId: pov_character_id });
       return `作った: ${s.title} id=${s.id}`;
     });
 
   tool('update_scene', 'シーンカードを直す。beat を変えると新しいビートのいちばんうしろへ動く（順番まで決めるなら move_scene）',
     z.object({ scene_id: z.string(), title: z.string().optional(), beat: beatRef.nullable().optional(), ...sceneFields }),
-    async ({ scene_id, ...rest }) => {
-      const s = await data.updateScene(userId, scene_id, rest);
+    async ({ scene_id, character_ids, pov_character_id, ...rest }) => {
+      const s = await data.updateScene(userId, scene_id, { ...rest, characterIds: character_ids, povCharacterId: pov_character_id });
       return `直した: ${s.title}`;
     });
 
@@ -171,6 +179,117 @@ export function registerTools(server: Server, userId: string) {
     async ({ scene_id, beat, before_scene_id }) => {
       const s = await data.moveScene(userId, scene_id, beat, before_scene_id);
       return `動かした: ${s.title} → ${s.beatNo ? beatLabel(s.beatNo) : '未配置'}`;
+    });
+
+  // ---- 登場人物 ----
+  const characterFields = {
+    reading: z.string().optional().describe('読み'),
+    role: z.string().optional().describe('役割（主人公・相棒・敵・犯人・被害者・師匠・脇役 など）'),
+    color: z.string().optional().describe('印の色 #rrggbb'),
+    one_line: z.string().optional().describe('ひとことで言うとどんな人か'),
+    age: z.string().optional(),
+    occupation: z.string().optional().describe('職業・立場'),
+    want: z.string().optional().describe('欲しいもの（表の目的）'),
+    need: z.string().optional().describe('本当に必要なもの（本人は気づいていない）'),
+    flaw: z.string().optional().describe('弱さ・欠点'),
+    secret: z.string().optional().describe('秘密・裏の顔'),
+    speech: z.string().optional().describe('一人称・口調'),
+    appearance: z.string().optional().describe('見た目'),
+    backstory: z.string().optional().describe('過去'),
+    arc_start: z.string().optional().describe('物語の始まりの姿'),
+    arc_end: z.string().optional().describe('物語の終わりの姿'),
+    memo: z.string().optional(),
+  };
+  type CF = { [K in keyof typeof characterFields]?: string };
+  const toCharacter = ({ one_line, arc_start, arc_end, ...rest }: CF) => ({ ...rest, oneLine: one_line, arcStart: arc_start, arcEnd: arc_end });
+  const LABELS: [keyof ch.Character, string][] = [
+    ['reading', '読み'], ['role', '役割'], ['oneLine', 'ひとことで'], ['age', '年齢'], ['occupation', '職業・立場'],
+    ['want', '欲しいもの'], ['need', '本当に必要なもの'], ['flaw', '弱さ'], ['secret', '秘密・裏の顔'], ['speech', '一人称・口調'],
+    ['appearance', '見た目'], ['backstory', '過去'], ['arcStart', '始まりの姿'], ['arcEnd', '終わりの姿'], ['memo', 'メモ'],
+  ];
+
+  tool('list_characters', '登場人物の一覧（id・役割・ひとことで）', z.object({ plot_id: plotId }), async ({ plot_id }) => {
+    const list = await ch.listCharacters(userId, plot_id);
+    return list.length ? list.map((c) => `- ${c.name}${c.role ? `（${c.role}）` : ''}${c.oneLine ? `: ${c.oneLine}` : ''} id=${c.id}`).join('\n') : 'まだ人物がいない。add_character で作れる。';
+  }, true);
+
+  tool('read_character', '人物の設定を全部読む。出てくるカードとビートも', z.object({ character_id: z.string() }), async ({ character_id }) => {
+    const c = await ch.getCharacter(userId, character_id);
+    const [scenes, beatCast] = await Promise.all([data.listScenes(userId, c.plotId), data.getBeatCast(userId, c.plotId)]);
+    const out = [`# ${c.name}`];
+    for (const [k, label] of LABELS) if (c[k]) out.push(`${label}: ${c[k]}`);
+    const inScenes = scenes.filter((s) => s.characterIds.includes(c.id) || s.povCharacterId === c.id);
+    const inBeats = Object.entries(beatCast).filter(([, ids]) => ids.includes(c.id)).map(([no]) => beatLabel(Number(no)));
+    out.push('', `出てくるカード: ${inScenes.map((s) => `${s.title}${s.povCharacterId === c.id ? '（視点）' : ''}`).join('、') || 'なし'}`);
+    out.push(`中心になるビート: ${inBeats.join('、') || 'なし'}`);
+    return out.join('\n');
+  }, true);
+
+  tool('add_character', '登場人物を作る。名前だけでもいい（ほかの項目はあとから）',
+    z.object({ plot_id: plotId, name: z.string(), ...characterFields }),
+    async ({ plot_id, name, ...rest }) => {
+      const c = await ch.createCharacter(userId, plot_id, { name, ...toCharacter(rest) });
+      return `作った: ${c.name} id=${c.id}`;
+    });
+
+  tool('update_character', '人物の設定を直す。渡した項目だけ変わる',
+    z.object({ character_id: z.string(), name: z.string().optional(), ...characterFields }),
+    async ({ character_id, name, ...rest }) => {
+      const c = await ch.updateCharacter(userId, character_id, { name, ...toCharacter(rest) });
+      return `直した: ${c.name}`;
+    });
+
+  tool('set_beat_characters', '15ビートの1つに、中心になる人物を付ける（渡した人物で入れかわる。空の配列で外す）',
+    z.object({ plot_id: plotId, beat: beatRef, character_ids: z.array(z.string()) }),
+    async ({ plot_id, beat, character_ids }) => {
+      const r = await data.setBeatCast(userId, plot_id, beat, character_ids);
+      return `${r.beat.no}. ${r.beat.name} の人物を ${r.ids.length} 人にした`;
+    });
+
+  // ---- 相関図 ----
+  const KIND_LABEL: Record<string, string> = { friend: '友好', enemy: '敵対', love: '恋愛', family: '家族', work: '仕事', secret: '秘密', other: 'その他' };
+  const MAP_KIND: Record<string, string> = { surface: '表向き', truth: '裏（真相）', pov: 'だれかから見た' };
+
+  tool('list_maps', '相関図の一覧（表向き・裏・だれかから見た）', z.object({ plot_id: plotId }), async ({ plot_id }) => {
+    const [maps, cast] = await Promise.all([ch.listMaps(userId, plot_id), ch.listCharacters(userId, plot_id)]);
+    if (!maps.length) return 'まだ相関図がない。create_map で作れる。';
+    return maps.map((m) => `- ${m.name}（${MAP_KIND[m.kind]}${m.povCharacterId ? `: ${cast.find((c) => c.id === m.povCharacterId)?.name ?? '?'}` : ''}） id=${m.id}`).join('\n');
+  }, true);
+
+  tool('read_map', '相関図の中身（置いた人物と、関係の線）', z.object({ map_id: z.string() }), async ({ map_id }) => {
+    const { map, nodes, edges } = await ch.getMapFull(userId, map_id);
+    const cast = await ch.listCharacters(userId, map.plotId);
+    const name = (id: string) => cast.find((c) => c.id === id)?.name ?? '?';
+    return [
+      `# ${map.name}（${MAP_KIND[map.kind]}${map.povCharacterId ? `: ${name(map.povCharacterId)}から見た` : ''}）`,
+      map.note && `メモ: ${map.note}`,
+      `人物: ${nodes.map((n) => name(n.characterId)).join('、') || 'なし'}`,
+      '関係:',
+      ...(edges.length ? edges.map((e) => `- ${name(e.fromId)} ${e.mutual ? '⇄' : '→'} ${name(e.toId)}［${KIND_LABEL[e.kind] ?? e.kind}］${e.label}`) : ['（まだない）']),
+    ].filter(Boolean).join('\n');
+  }, true);
+
+  tool('create_map', '相関図を作る。kind: surface=表向き / truth=裏（真相） / pov=だれかから見た（pov_character_id）。copy_from_map_id を渡すとその図をコピーして作る',
+    z.object({
+      plot_id: plotId, name: z.string(), kind: z.enum(['surface', 'truth', 'pov']).optional(),
+      pov_character_id: z.string().nullable().optional(), note: z.string().optional(), copy_from_map_id: z.string().optional(),
+    }),
+    async ({ plot_id, name, kind, pov_character_id, note, copy_from_map_id }) => {
+      const m = copy_from_map_id
+        ? await ch.duplicateMap(userId, copy_from_map_id, { name, kind, povCharacterId: pov_character_id })
+        : await ch.createMap(userId, plot_id, { name, kind, povCharacterId: pov_character_id, note });
+      return `作った: ${m.name} id=${m.id}\n画面: ${appUrl()}/plots/${m.plotId}/relations?map=${m.id}`;
+    });
+
+  tool('set_relation', '相関図に関係の線を引く（from → to）。同じ向きの線があれば書きかえる。図にいない人物は自動で置く。kind: friend/enemy/love/family/work/secret/other',
+    z.object({
+      map_id: z.string(), from_character_id: z.string(), to_character_id: z.string(),
+      kind: z.enum(ch.EDGE_KINDS).optional(), label: z.string().optional().describe('関係をひとことで（例: 雇い主、恨んでいる）'),
+      mutual: z.boolean().optional().describe('両方向の関係なら true'),
+    }),
+    async ({ map_id, from_character_id, to_character_id, kind, label, mutual }) => {
+      const e = await ch.setRelation(userId, map_id, from_character_id, to_character_id, { kind, label, mutual });
+      return `線を引いた: ${KIND_LABEL[e.kind] ?? e.kind}「${e.label}」`;
     });
 
   // ---- 伏線 ----
@@ -213,5 +332,7 @@ export const MCP_INSTRUCTIONS = `midplot: 三幕構成（Save the Cat の15ビ�
 - まず list_plots → read_plot で全体を見る
 - 15ビートは update_beat、本文は章ごとに read_chapter → edit_chapter（一部の置きかえ）/ append_chapter
 - 伏線は add_foreshadow で登録し、回収したら update_foreshadow で status="resolved"
+- 人物は add_character / update_character。カードには character_ids、ビートには set_beat_characters で付ける
+- 相関図は create_map（表向き・裏・だれかから見た。copy_from_map_id でコピー）と set_relation
 - 場面はシーンカード（add_scene / move_scene）。作中の日時（day/time）を付けると list_scenes order="time" で時系列になる
 - 直した内容は Web の画面にすぐ出る`;

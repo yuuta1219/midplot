@@ -10,6 +10,8 @@ export function PlotTabs({ plotId }: { plotId: string }) {
     { href: `${base}/board`, label: 'カード' },
     { href: `${base}/timeline`, label: '時系列' },
     { href: `${base}/chapters`, label: '本文' },
+    { href: `${base}/characters`, label: '人物' },
+    { href: `${base}/relations`, label: '相関図' },
     { href: `${base}/foreshadows`, label: '伏線' },
   ];
   return (

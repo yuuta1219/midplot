@@ -1,6 +1,7 @@
 'use server';
 // 画面からの書きこみ。どれもログイン中の人のデータだけを触る（チェックは data.ts）
 import { redirect } from 'next/navigation';
+import * as ch from '@/lib/characters';
 import * as data from '@/lib/data';
 import { requireUser } from '@/lib/session';
 
@@ -66,6 +67,7 @@ export const deleteTokenAction = async (id: string) => run((u) => data.deleteTok
 
 type SceneForm = {
   title?: string; summary?: string; emotion?: string; conflict?: string; mood?: number | null;
+  characterIds?: string[]; povCharacterId?: string | null;
   beat?: number | null; day?: number | null; time?: string | null;
 };
 
@@ -80,3 +82,46 @@ export const moveSceneAction = async (id: string, beat: number | null, beforeId:
 
 export const deleteSceneAction = async (id: string) =>
   run((u) => data.deleteScene(u, id).then(() => null));
+
+export const setBeatCastAction = async (plotId: string, no: number, ids: string[]) =>
+  run(async (u) => { await data.setBeatCast(u, plotId, no, ids); return null; });
+
+// ---- 人物 ----
+export const createCharacterAction = async (plotId: string, input: ch.CharacterInput) =>
+  run(async (u) => ch.createCharacter(u, plotId, input));
+
+export const updateCharacterAction = async (id: string, input: ch.CharacterInput) =>
+  run(async (u) => { await ch.updateCharacter(u, id, input); return null; });
+
+export const deleteCharacterAction = async (id: string) =>
+  run((u) => ch.deleteCharacter(u, id).then(() => null));
+
+// ---- 相関図 ----
+type MapForm = { name?: string; kind?: 'surface' | 'truth' | 'pov'; povCharacterId?: string | null; note?: string };
+
+export const createMapAction = async (plotId: string, input: MapForm, copyFrom?: string | null) =>
+  run(async (u) => (copyFrom ? ch.duplicateMap(u, copyFrom, input) : ch.createMap(u, plotId, input)));
+
+export const updateMapAction = async (id: string, input: MapForm) =>
+  run(async (u) => { await ch.updateMap(u, id, input); return null; });
+
+export const deleteMapAction = async (id: string) =>
+  run((u) => ch.deleteMap(u, id).then(() => null));
+
+export const getMapAction = async (id: string) =>
+  run((u) => ch.getMapFull(u, id));
+
+export const placeNodeAction = async (mapId: string, characterId: string, x?: number, y?: number) =>
+  run((u) => ch.placeNode(u, mapId, characterId, x, y));
+
+export const removeNodeAction = async (mapId: string, characterId: string) =>
+  run((u) => ch.removeNode(u, mapId, characterId).then(() => null));
+
+export const setRelationAction = async (mapId: string, fromId: string, toId: string, input: { kind?: string; label?: string; mutual?: boolean }) =>
+  run((u) => ch.setRelation(u, mapId, fromId, toId, input));
+
+export const updateEdgeAction = async (id: string, input: { kind?: string; label?: string; mutual?: boolean }) =>
+  run((u) => ch.updateEdge(u, id, input).then(() => null));
+
+export const deleteEdgeAction = async (id: string) =>
+  run((u) => ch.deleteEdge(u, id).then(() => null));

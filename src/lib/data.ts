@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { BEATS, findBeat } from './beats';
 
-const { plots, beats, chapters, foreshadows, scenes, apiTokens } = schema;
+const { plots, beats, chapters, foreshadows, scenes, apiTokens, characters, sceneCharacters, beatCharacters } = schema;
 
 export class NotFoundError extends Error {}
 export class InputError extends Error {}
@@ -14,9 +14,10 @@ export type Plot = typeof plots.$inferSelect;
 export type Chapter = typeof chapters.$inferSelect;
 export type Foreshadow = typeof foreshadows.$inferSelect;
 export type Scene = typeof scenes.$inferSelect;
+export type SceneWithCast = Scene & { characterIds: string[] };
 export type ChapterSummary = Omit<Chapter, 'body'> & { chars: number };
 
-const touch = (plotId: string) => db().update(plots).set({ updatedAt: new Date() }).where(eq(plots.id, plotId));
+export const touch = (plotId: string) => db().update(plots).set({ updatedAt: new Date() }).where(eq(plots.id, plotId));
 
 function beatNo(ref: string | number | null | undefined): number | null {
   if (ref === undefined || ref === null || ref === '') return null;
@@ -282,6 +283,8 @@ type SceneInput = {
   emotion?: string;
   conflict?: string;
   mood?: number | null;
+  characterIds?: string[]; // 出てくる人物
+  povCharacterId?: string | null; // 視点の人物
   beat?: string | number | null;
   day?: number | null;
   time?: string | null;
@@ -308,10 +311,51 @@ function normalizeDay(d: number | null | undefined): number | null | undefined {
 }
 
 /** 語り順（ビート順 → ビートの中の順番。ボードに置いていないカードは最後） */
-export async function listScenes(userId: string, plotId: string): Promise<Scene[]> {
+export async function listScenes(userId: string, plotId: string): Promise<SceneWithCast[]> {
   await getPlot(userId, plotId);
   const rows = await db().select().from(scenes).where(eq(scenes.plotId, plotId));
-  return rows.sort((a, b) => (a.beatNo ?? 99) - (b.beatNo ?? 99) || a.position - b.position);
+  const links = rows.length
+    ? await db().select().from(sceneCharacters).where(inArray(sceneCharacters.sceneId, rows.map((r) => r.id)))
+    : [];
+  return rows
+    .map((r) => ({ ...r, characterIds: links.filter((l) => l.sceneId === r.id).map((l) => l.characterId) }))
+    .sort((a, b) => (a.beatNo ?? 99) - (b.beatNo ?? 99) || a.position - b.position);
+}
+
+/** このプロットの人物か確かめる（ちがう id があれば InputError） */
+export async function checkCharactersInPlot(plotId: string, ids: (string | null | undefined)[]) {
+  const want = [...new Set(ids.filter((x): x is string => Boolean(x)))];
+  if (!want.length) return;
+  const found = await db().select({ id: characters.id }).from(characters).where(and(eq(characters.plotId, plotId), inArray(characters.id, want)));
+  const missing = want.filter((id) => !found.some((f) => f.id === id));
+  if (missing.length) throw new InputError(`このプロットに人物が見つからない: ${missing.join(', ')}`);
+}
+
+async function setSceneCast(sceneId: string, ids: string[]) {
+  await db().delete(sceneCharacters).where(eq(sceneCharacters.sceneId, sceneId));
+  const uniq = [...new Set(ids)];
+  if (uniq.length) await db().insert(sceneCharacters).values(uniq.map((characterId) => ({ sceneId, characterId })));
+}
+
+/** ビートの中心になる人物（ビート番号 → 人物 id） */
+export async function getBeatCast(userId: string, plotId: string): Promise<Record<number, string[]>> {
+  await getPlot(userId, plotId);
+  const rows = await db().select().from(beatCharacters).where(eq(beatCharacters.plotId, plotId));
+  const out: Record<number, string[]> = Object.fromEntries(BEATS.map((b) => [b.no, [] as string[]]));
+  for (const r of rows) out[r.beatNo].push(r.characterId);
+  return out;
+}
+
+export async function setBeatCast(userId: string, plotId: string, ref: string | number, ids: string[]) {
+  await getPlot(userId, plotId);
+  const no = beatNo(ref);
+  if (!no) throw new InputError('ビートを指定して');
+  await checkCharactersInPlot(plotId, ids);
+  await db().delete(beatCharacters).where(and(eq(beatCharacters.plotId, plotId), eq(beatCharacters.beatNo, no)));
+  const uniq = [...new Set(ids)];
+  if (uniq.length) await db().insert(beatCharacters).values(uniq.map((characterId) => ({ plotId, beatNo: no, characterId })));
+  await touch(plotId);
+  return { beat: BEATS[no - 1], ids: uniq };
 }
 
 /** 作中の時刻の順（日 → 時刻。時刻がないものはその日の最後、日がないものは最後） */
@@ -339,13 +383,16 @@ export async function createScene(userId: string, plotId: string, input: SceneIn
   const title = input.title?.trim();
   if (!title) throw new InputError('カードのタイトルを入れて');
   const beat = beatNo(input.beat);
+  await checkCharactersInPlot(plotId, [...(input.characterIds ?? []), input.povCharacterId]);
   const id = randomUUID();
   await db().insert(scenes).values({
+    povCharacterId: input.povCharacterId ?? null,
     id, plotId, title, beatNo: beat, position: await nextPosition(plotId, beat),
     summary: input.summary ?? '', emotion: input.emotion ?? '', conflict: input.conflict ?? '',
     mood: normalizeMood(input.mood) ?? null,
     day: normalizeDay(input.day) ?? null, time: normalizeTime(input.time),
   });
+  if (input.characterIds) await setSceneCast(id, input.characterIds);
   await touch(plotId);
   return getScene(userId, id);
 }
@@ -361,6 +408,9 @@ export async function updateScene(userId: string, id: string, input: SceneInput)
   if (input.emotion !== undefined) set.emotion = input.emotion;
   if (input.conflict !== undefined) set.conflict = input.conflict;
   if (input.mood !== undefined) set.mood = normalizeMood(input.mood);
+  await checkCharactersInPlot(s.plotId, [...(input.characterIds ?? []), input.povCharacterId]);
+  if (input.povCharacterId !== undefined) set.povCharacterId = input.povCharacterId;
+  if (input.characterIds !== undefined) await setSceneCast(id, input.characterIds);
   if (input.day !== undefined) set.day = normalizeDay(input.day);
   if (input.time !== undefined) set.time = normalizeTime(input.time);
   if (input.beat !== undefined) {
@@ -405,14 +455,16 @@ export async function deleteScene(userId: string, id: string) {
 // ---------------- 画面にまとめて渡す ----------------
 
 export async function getPlotFull(userId: string, plotId: string) {
-  const [plot, beatMap, chapterList, foreshadowList, sceneList] = await Promise.all([
+  const [plot, beatMap, chapterList, foreshadowList, sceneList, characterList, beatCast] = await Promise.all([
     getPlot(userId, plotId),
     getBeats(userId, plotId),
     listChapters(userId, plotId),
     listForeshadows(userId, plotId),
     listScenes(userId, plotId),
+    db().select().from(characters).where(eq(characters.plotId, plotId)).orderBy(asc(characters.position)),
+    getBeatCast(userId, plotId),
   ]);
-  return { plot, beats: beatMap, chapters: chapterList, foreshadows: foreshadowList, scenes: sceneList };
+  return { plot, beats: beatMap, chapters: chapterList, foreshadows: foreshadowList, scenes: sceneList, characters: characterList, beatCast };
 }
 
 // ---------------- MCP のトークン ----------------
