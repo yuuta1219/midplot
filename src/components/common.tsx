@@ -31,8 +31,15 @@ export function AutoTextarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>)
   const fit = () => {
     const el = ref.current;
     if (!el) return;
+    // 高さを一度 auto にすると、ページが一瞬ちぢんでスクロール位置が上に飛ぶ。
+    // 親のスクロール位置を覚えておいて、高さを決めたあとに戻す
+    const saved: [Element, number][] = [];
+    for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollTop) saved.push([p, p.scrollTop]);
+    const winY = window.scrollY;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
+    for (const [p, top] of saved) p.scrollTop = top;
+    if (window.scrollY !== winY) window.scrollTo({ top: winY });
   };
   useLayoutEffect(fit, [props.value]);
   useEffect(() => {
