@@ -2,7 +2,9 @@
 import { useRef, useState } from 'react';
 import { updateBeatAction, updatePlotInfoAction } from '@/app/actions';
 import { ACTS, BEATS } from '@/lib/beats';
+import { placeBeat } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
+import { ForeshadowChips } from './ForeshadowChips';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
 
 export function BeatsBoard({ initial }: { initial: PlotFull }) {
@@ -11,6 +13,8 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
   const [logline, setLogline] = useState(initial.plot.logline);
   const [beats, setBeats] = useState(initial.beats);
   const [foreshadows, setForeshadows] = useState(initial.foreshadows);
+  const [chapters, setChapters] = useState(initial.chapters);
+  const [scenes, setScenes] = useState(initial.scenes);
   const dirty = useRef(new Set<string>()); // 打っている途中の欄（外の変更で上書きしない）
   const saved = useRef({ title: initial.plot.title, logline: initial.plot.logline, beats: { ...initial.beats } });
 
@@ -36,6 +40,8 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
 
   usePlotSync<PlotFull>(plotId, initial.plot.updatedAt, (fresh) => {
     setForeshadows(fresh.foreshadows);
+    setChapters(fresh.chapters);
+    setScenes(fresh.scenes);
     if (!dirty.current.has('info')) {
       if (fresh.plot.title !== saved.current.title) setTitle(fresh.plot.title);
       if (fresh.plot.logline !== saved.current.logline) setLogline(fresh.plot.logline);
@@ -80,8 +86,11 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
             <div key={a.act} className={`act a${a.act}`}>
               <h2>{a.name}<small>p.{list[0].page.split('-')[0]}–{list.at(-1)!.page.split('-').at(-1)}</small></h2>
               {list.map((b) => {
-                const plants = foreshadows.filter((f) => f.plantBeat === b.no);
-                const payoffs = foreshadows.filter((f) => f.payoffBeat === b.no);
+                // カードや章に付けた伏線も、そのビートのところに出す
+                const marks = [
+                  ...foreshadows.filter((f) => placeBeat(f, 'plant', chapters, scenes) === b.no).map((f) => ({ f, side: 'plant' as const })),
+                  ...foreshadows.filter((f) => placeBeat(f, 'payoff', chapters, scenes) === b.no).map((f) => ({ f, side: 'payoff' as const })),
+                ];
                 return (
                   <article key={b.no} data-beat={b.no} className={`card${beats[b.no]?.trim() ? ' filled' : ''}`}>
                     <header><span className="num">{b.no}</span><span className="name">{b.name}</span><span className="en">{b.en}</span></header>
@@ -92,12 +101,7 @@ export function BeatsBoard({ initial }: { initial: PlotFull }) {
                         dirty.current.add(String(b.no));
                         save(String(b.no));
                       }} />
-                    {(plants.length > 0 || payoffs.length > 0) && (
-                      <div className="links">
-                        {plants.map((f) => <span key={`p${f.id}`} className="chip" title="このビートで張る伏線">張る: {f.title}</span>)}
-                        {payoffs.map((f) => <span key={`r${f.id}`} className="chip" title="このビートで回収する伏線">回収: {f.title}{f.status === 'resolved' ? ' ✓' : ''}</span>)}
-                      </div>
-                    )}
+                    <ForeshadowChips plotId={plotId} items={marks} />
                   </article>
                 );
               })}

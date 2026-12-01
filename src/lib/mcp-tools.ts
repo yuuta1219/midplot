@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { ACTS, BEATS, beatLabel } from './beats';
 import * as data from './data';
+import { placeName, type Side } from './story-view';
 
 type Server = {
   registerTool: (
@@ -23,15 +24,10 @@ function chapterLine(c: data.ChapterSummary) {
   return `- ${c.position}. ${c.title}${beat}（${c.chars}字） id=${c.id}`;
 }
 
-function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[]) {
-  const where = (chId: string | null, beat: number | null) => {
-    const parts = [];
-    if (chId) parts.push(`章「${chapters.find((c) => c.id === chId)?.title ?? '?'}」`);
-    if (beat) parts.push(`ビート「${beatLabel(beat)}」`);
-    return parts.join('・') || '未定';
-  };
+function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[], scenes: data.Scene[]) {
+  const where = (side: Side) => placeName(f, side, chapters, scenes, (no) => `ビート「${beatLabel(no)}」`);
   const mark = f.status === 'resolved' ? '✓回収ずみ' : '未回収';
-  return `- [${mark}] ${f.title} id=${f.id}\n  張る: ${where(f.plantChapterId, f.plantBeat)} → 回収: ${where(f.payoffChapterId, f.payoffBeat)}${f.detail ? `\n  メモ: ${f.detail}` : ''}`;
+  return `- [${mark}] ${f.title} id=${f.id}\n  張る: ${where('plant')} → 回収: ${where('payoff')}${f.detail ? `\n  メモ: ${f.detail}` : ''}`;
 }
 
 function sceneLine(s: data.Scene, order?: number) {
@@ -75,7 +71,7 @@ export function registerTools(server: Server, userId: string) {
       }
     }
     out.push('## 章', chapters.length ? chapters.map(chapterLine).join('\n') : '（まだない）', '');
-    out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters)).join('\n') : '（まだない）', '');
+    out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters, scenes)).join('\n') : '（まだない）', '');
     out.push(`## シーンカード（語り順・${scenes.length}/40枚）`, scenes.length ? scenes.map((x, i) => sceneLine(x, i + 1)).join('\n') : '（まだない）');
     return out.join('\n');
   }, true);
@@ -178,29 +174,34 @@ export function registerTools(server: Server, userId: string) {
     });
 
   // ---- 伏線 ----
+  // 張る／回収する場所は、ビート・カード・章の3つの単位でそれぞれ付けられる（どれかだけでもいい）
   const where = {
+    plant_scene_id: z.string().nullable().optional().describe('張るカードの id'),
     plant_chapter_id: z.string().nullable().optional().describe('張る章の id'),
     plant_beat: beatRef.nullable().optional().describe('張るビート'),
+    payoff_scene_id: z.string().nullable().optional().describe('回収するカードの id'),
     payoff_chapter_id: z.string().nullable().optional().describe('回収する章の id'),
     payoff_beat: beatRef.nullable().optional().describe('回収するビート'),
   };
-  const toInput = (a: { plant_chapter_id?: string | null; plant_beat?: string | number | null; payoff_chapter_id?: string | null; payoff_beat?: string | number | null }) => ({
-    plantChapterId: a.plant_chapter_id, plantBeat: a.plant_beat, payoffChapterId: a.payoff_chapter_id, payoffBeat: a.payoff_beat,
+  type Where = { [K in keyof typeof where]?: z.infer<(typeof where)[K]> };
+  const toInput = (a: Where) => ({
+    plantSceneId: a.plant_scene_id, plantChapterId: a.plant_chapter_id, plantBeat: a.plant_beat,
+    payoffSceneId: a.payoff_scene_id, payoffChapterId: a.payoff_chapter_id, payoffBeat: a.payoff_beat,
   });
 
   tool('list_foreshadows', '伏線の一覧。status="open" で未回収だけ', z.object({ plot_id: plotId, status: z.enum(['open', 'resolved']).optional() }), async ({ plot_id, status }) => {
-    const [list, chapters] = await Promise.all([data.listForeshadows(userId, plot_id, status), data.listChapters(userId, plot_id)]);
-    return list.length ? list.map((f) => foreshadowLine(f, chapters)).join('\n') : '伏線はない。';
+    const [list, chapters, scenes] = await Promise.all([data.listForeshadows(userId, plot_id, status), data.listChapters(userId, plot_id), data.listScenes(userId, plot_id)]);
+    return list.length ? list.map((f) => foreshadowLine(f, chapters, scenes)).join('\n') : '伏線はない。';
   }, true);
 
-  tool('add_foreshadow', '伏線を登録する。どこで張って、どこで回収するか（章かビート）を付けられる。あとから決めてもいい',
+  tool('add_foreshadow', '伏線を登録する。どこで張って、どこで回収するかを、ビート・カード・章の単位でそれぞれ付けられる（大まかにビートだけ、詳しくカードまで、など）。あとから決めてもいい',
     z.object({ plot_id: plotId, title: z.string().describe('伏線の名前（例: 氷室の靴の白い砂）'), detail: z.string().optional(), ...where }),
     async ({ plot_id, title, detail, ...rest }) => {
       const f = await data.addForeshadow(userId, plot_id, { title, detail, ...toInput(rest) });
       return `登録した: ${f.title} id=${f.id}`;
     });
 
-  tool('update_foreshadow', '伏線を直す。回収したら status="resolved"。null を渡すとその場所を外す',
+  tool('update_foreshadow', '伏線を直す。回収したら status="resolved"。場所は渡した単位だけ変わる。null を渡すとその場所を外す',
     z.object({ foreshadow_id: z.string(), title: z.string().optional(), detail: z.string().optional(), status: z.enum(['open', 'resolved']).optional(), ...where }),
     async ({ foreshadow_id, title, detail, status, ...rest }) => {
       const f = await data.updateForeshadow(userId, foreshadow_id, { title, detail, status, ...toInput(rest) });

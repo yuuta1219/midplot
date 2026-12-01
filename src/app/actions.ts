@@ -47,7 +47,8 @@ export const deleteChapterAction = async (chapterId: string) =>
 
 type ForeshadowForm = {
   title?: string; detail?: string; status?: 'open' | 'resolved';
-  plantChapterId?: string | null; plantBeat?: number | null; payoffChapterId?: string | null; payoffBeat?: number | null;
+  plantChapterId?: string | null; plantBeat?: number | null; plantSceneId?: string | null;
+  payoffChapterId?: string | null; payoffBeat?: number | null; payoffSceneId?: string | null;
 };
 
 export const addForeshadowAction = async (plotId: string, input: ForeshadowForm) =>

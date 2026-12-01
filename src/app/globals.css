@@ -197,6 +197,13 @@ select.mini { padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line
 .fs.resolved .check { background: var(--ok); border-color: var(--ok); }
 .fs .t { font-weight: 700; border: 0; outline: none; background: transparent; width: 100%; padding: 0; }
 .fs .d { font-size: 13px; color: var(--muted); min-height: 1.5em; }
+.places { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.place-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.place-side { display: inline-flex; align-items: center; gap: 5px; width: 44px; color: var(--muted); font-size: 12px; }
+.place-side i { width: 8px; height: 8px; }
+.place-side.plant i { border-radius: 50%; background: var(--act3); }
+.place-side.payoff i { transform: rotate(45deg); background: var(--ok); }
+.place-row select.mini { max-width: 190px; }
 .fs .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .fs .flow .arrow { margin: 0 4px; }
 .filter { display: flex; gap: 6px; margin-bottom: 16px; }
@@ -220,6 +227,23 @@ select.mini { padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line
 .hero p { color: var(--muted); margin: 0 0 28px; }
 
 
+/* ---- 伏線の印 ---- */
+.fs-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.fs-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  font-size: 11px; line-height: 1.6; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg);
+  color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fs-chip:hover { border-color: var(--muted); }
+.fs-chip i { width: 7px; height: 7px; flex: none; }
+.fs-chip.plant { border-color: color-mix(in srgb, var(--act3) 55%, var(--line)); }
+.fs-chip.plant i { border-radius: 50%; background: var(--act3); }
+.fs-chip.payoff { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+.fs-chip.payoff i { transform: rotate(45deg); background: var(--ok); }
+.fs-chip.resolved { color: var(--muted); }
+.fs-chip.resolved i { background: var(--muted); }
+.beat-col > .fs-chips { margin: -2px 0 0; }
+
 /* ---- ダイアログ ---- */
 dialog { border: 1px solid var(--line); box-shadow: 0 20px 60px rgb(0 0 0 / .35); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
@@ -229,10 +253,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .fs-dialog { width: min(720px, calc(100vw - 32px)); color: var(--ink); }
 .fs-dialog .fs { border: 0; padding: 0; background: transparent; }
 .gantt-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 10px; }
-.gantt {
-  display: grid; grid-template-columns: minmax(150px, 220px) repeat(15, minmax(44px, 1fr));
-  min-width: 860px; align-items: center;
-}
+.gantt { display: grid; align-items: center; }
+.filter.grain { margin-bottom: 12px; }
 .g-act { font-size: 12px; font-weight: 700; letter-spacing: .08em; padding-bottom: 4px; border-bottom: 2px solid var(--c); grid-row: 1; }
 .g-beat { grid-row: 2; font-size: 11px; color: var(--muted); padding: 4px 4px 8px; line-height: 1.3; border-left: 1px solid var(--line); overflow: hidden; }
 .g-beat b { display: block; color: var(--c); font-size: 12px; }
@@ -329,7 +351,7 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   .progress .segs { flex: 1 1 100%; max-width: none !important; }
   .board-hint { display: none; }
   .dock-bar, .dock-body { padding-left: 12px; padding-right: 12px; }
-  .gantt { grid-template-columns: 110px repeat(15, minmax(40px, 1fr)); min-width: 720px; }
+  .gantt .g-label { max-width: 120px; }
   .scene-form .row2 { grid-template-columns: 1fr; }
   .loose-row .scard { width: 100%; }
 }

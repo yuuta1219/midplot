@@ -64,7 +64,7 @@ export function ViewDock({ initial }: { initial: PlotFull }) {
         <div className="dock-body">
           {open === 'foreshadows' && (
             data.foreshadows.length
-              ? <ForeshadowChart list={data.foreshadows} chapters={data.chapters} onPick={(id) => go(`/foreshadows?f=${id}`)} />
+              ? <ForeshadowChart list={data.foreshadows} chapters={data.chapters} scenes={data.scenes} onPick={(id) => go(`/foreshadows?f=${id}`)} />
               : <p className="muted">伏線はまだない。</p>
           )}
           {open === 'timeline' && <TimelineList compact scenes={data.scenes} onPick={() => go('/timeline')} />}

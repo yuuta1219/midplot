@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addForeshadowAction, deleteForeshadowAction, updateForeshadowAction } from '@/app/actions';
 import { BEATS } from '@/lib/beats';
+import { inStoryOrder, type Side } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
 import { ForeshadowChart } from './ForeshadowChart';
@@ -9,28 +10,34 @@ import { ForeshadowChart } from './ForeshadowChart';
 type F = PlotFull['foreshadows'][number];
 type Filter = 'all' | 'open' | 'resolved';
 
-/** 「章かビート」を1つの select で選ぶ。値は "c:<id>" / "b:<no>" / "" */
-function WhereSelect({ chapterId, beat, chapters, onChange, label }: {
-  chapterId: string | null; beat: number | null; chapters: PlotFull['chapters'];
-  onChange: (v: { chapterId: string | null; beat: number | null }) => void; label: string;
+/** 張る／回収する場所を、ビート・カード・章の3つの単位でそれぞれ選ぶ */
+function PlaceRow({ f, side, chapters, scenes, onChange }: {
+  f: F; side: Side; chapters: PlotFull['chapters']; scenes: PlotFull['scenes'];
+  onChange: (p: Partial<F>) => void;
 }) {
-  const value = chapterId ? `c:${chapterId}` : beat ? `b:${beat}` : '';
+  const beat = side === 'plant' ? f.plantBeat : f.payoffBeat;
+  const sceneId = side === 'plant' ? f.plantSceneId : f.payoffSceneId;
+  const chapterId = side === 'plant' ? f.plantChapterId : f.payoffChapterId;
+  const ordered = inStoryOrder(scenes);
   return (
-    <select className="mini" value={value} aria-label={label}
-      onChange={(e) => {
-        const v = e.target.value;
-        onChange(v.startsWith('c:') ? { chapterId: v.slice(2), beat: null } : v.startsWith('b:') ? { chapterId: null, beat: Number(v.slice(2)) } : { chapterId: null, beat: null });
-      }}>
-      <option value="">{label}: 未定</option>
-      {chapters.length > 0 && (
-        <optgroup label="章">
-          {chapters.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.title}</option>)}
-        </optgroup>
-      )}
-      <optgroup label="ビート">
-        {BEATS.map((b) => <option key={b.no} value={`b:${b.no}`}>{b.no}. {b.name}</option>)}
-      </optgroup>
-    </select>
+    <div className="place-row">
+      <span className={`place-side ${side}`}><i />{side === 'plant' ? '張る' : '回収'}</span>
+      <select className="mini" value={beat ?? ''} aria-label={`${side === 'plant' ? '張る' : '回収する'}ビート`}
+        onChange={(e) => onChange({ [`${side}Beat`]: e.target.value ? Number(e.target.value) : null })}>
+        <option value="">ビート: 未定</option>
+        {BEATS.map((b) => <option key={b.no} value={b.no}>{b.no}. {b.name}</option>)}
+      </select>
+      <select className="mini" value={sceneId ?? ''} aria-label={`${side === 'plant' ? '張る' : '回収する'}カード`}
+        onChange={(e) => onChange({ [`${side}SceneId`]: e.target.value || null })}>
+        <option value="">カード: 未定</option>
+        {ordered.map((c, i) => <option key={c.id} value={c.id}>#{i + 1} {c.title}</option>)}
+      </select>
+      <select className="mini" value={chapterId ?? ''} aria-label={`${side === 'plant' ? '張る' : '回収する'}章`}
+        onChange={(e) => onChange({ [`${side}ChapterId`]: e.target.value || null })}>
+        <option value="">章: 未定</option>
+        {chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+      </select>
+    </div>
   );
 }
 
@@ -38,6 +45,7 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
   const plotId = initial.plot.id;
   const [list, setList] = useState(initial.foreshadows);
   const [chapters, setChapters] = useState(initial.chapters);
+  const [scenes, setScenes] = useState(initial.scenes);
   const [filter, setFilter] = useState<Filter>('all');
   const [newTitle, setNewTitle] = useState('');
   const [view, setView] = useState<'chart' | 'list'>('chart');
@@ -72,6 +80,7 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
 
   usePlotSync<PlotFull>(plotId, initial.plot.updatedAt, (fresh) => {
     setChapters(fresh.chapters);
+    setScenes(fresh.scenes);
     const old = new Map(listRef.current.map((f) => [f.id, f]));
     const changed: string[] = [];
     setList(fresh.foreshadows.map((f) => {
@@ -89,7 +98,7 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
     const r = await addForeshadowAction(plotId, { title: newTitle });
     if (!r.ok) return toast(r.error);
     const now = new Date().toISOString();
-    setList((l) => [...l, { id: r.value, plotId, title: newTitle.trim(), detail: '', plantChapterId: null, plantBeat: null, payoffChapterId: null, payoffBeat: null, status: 'open', createdAt: now, updatedAt: now }]);
+    setList((l) => [...l, { id: r.value, plotId, title: newTitle.trim(), detail: '', plantChapterId: null, plantBeat: null, plantSceneId: null, payoffChapterId: null, payoffBeat: null, payoffSceneId: null, status: 'open', createdAt: now, updatedAt: now }]);
     setNewTitle('');
   };
 
@@ -109,12 +118,9 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
           onChange={(e) => { patch(f.id, { title: e.target.value }); dirty.add(f.id); saveText(f.id); }} />
         <AutoTextarea className="autosize d" style={{ minHeight: '1.5em' }} value={f.detail} placeholder="メモ（どう張って、どう回収するか）"
           onChange={(e) => { patch(f.id, { detail: e.target.value }); dirty.add(f.id); saveText(f.id); }} />
-        <div className="flow">
-          <WhereSelect label="張る" chapterId={f.plantChapterId} beat={f.plantBeat} chapters={chapters}
-            onChange={(v) => { patch(f.id, { plantChapterId: v.chapterId, plantBeat: v.beat }); saveNow(f.id, { plantChapterId: v.chapterId, plantBeat: v.beat }); }} />
-          <span className="arrow">→</span>
-          <WhereSelect label="回収" chapterId={f.payoffChapterId} beat={f.payoffBeat} chapters={chapters}
-            onChange={(v) => { patch(f.id, { payoffChapterId: v.chapterId, payoffBeat: v.beat }); saveNow(f.id, { payoffChapterId: v.chapterId, payoffBeat: v.beat }); }} />
+        <div className="places">
+          <PlaceRow f={f} side="plant" chapters={chapters} scenes={scenes} onChange={(p) => { patch(f.id, p); saveNow(f.id, p); }} />
+          <PlaceRow f={f} side="payoff" chapters={chapters} scenes={scenes} onChange={(p) => { patch(f.id, p); saveNow(f.id, p); }} />
         </div>
       </div>
       <button className="btn small danger" onClick={async () => {
@@ -149,7 +155,7 @@ export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
       {shown.length === 0 ? (
         <div className="empty panel"><p>{list.length ? 'ここに出る伏線はない' : 'まだ伏線がない。上から足すか、Claude に「この章の伏線を登録して」と頼んでね。'}</p></div>
       ) : view === 'chart' ? (
-        <ForeshadowChart list={shown} chapters={chapters} onPick={setEditingId} />
+        <ForeshadowChart list={shown} chapters={chapters} scenes={scenes} onPick={setEditingId} />
       ) : (
         <div className="fs-list">{shown.map(item)}</div>
       )}

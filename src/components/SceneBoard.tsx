@@ -2,8 +2,10 @@
 import { useState } from 'react';
 import { moveSceneAction } from '@/app/actions';
 import { BEATS } from '@/lib/beats';
+import { placeBeat } from '@/lib/story-view';
 import type { PlotFull } from '@/lib/types';
 import { flash, toast, usePlotSync } from './common';
+import { ForeshadowChips } from './ForeshadowChips';
 import { SceneEditor, sceneWhen, type EditTarget, type SceneData } from './SceneEditor';
 
 // Save the Cat のボードは4段（だいたい10枚ずつ・合わせて40枚）
@@ -22,6 +24,8 @@ function inStoryOrder(list: SceneData[]) {
 export function SceneBoard({ initial }: { initial: PlotFull }) {
   const plotId = initial.plot.id;
   const [scenes, setScenes] = useState(initial.scenes);
+  const [foreshadows, setForeshadows] = useState(initial.foreshadows);
+  const [chapters, setChapters] = useState(initial.chapters);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<string | null>(null); // "card:<id>" か "beat:<no>"
@@ -35,6 +39,8 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
     const old = new Map(scenes.map((s) => [s.id, s]));
     const changed = fresh.scenes.filter((s) => old.get(s.id)?.updatedAt !== s.updatedAt).map((s) => s.id);
     setScenes(fresh.scenes);
+    setForeshadows(fresh.foreshadows);
+    setChapters(fresh.chapters);
     requestAnimationFrame(() => changed.forEach((id) => flash(document.querySelector(`[data-scene="${id}"]`))));
   });
 
@@ -89,6 +95,10 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
           {s.conflict && <span>{s.conflict}</span>}
         </div>
       )}
+      <ForeshadowChips plotId={plotId} items={[
+        ...foreshadows.filter((f) => f.plantSceneId === s.id).map((f) => ({ f, side: 'plant' as const })),
+        ...foreshadows.filter((f) => f.payoffSceneId === s.id).map((f) => ({ f, side: 'payoff' as const })),
+      ]} />
     </article>
   );
 
@@ -114,6 +124,11 @@ export function SceneBoard({ initial }: { initial: PlotFull }) {
                 return (
                   <div key={no} className={`beat-col${dropAt === `beat:${no}` ? ' drop-end' : ''}`} {...dropProps(`beat:${no}`, no, null)}>
                     <header title={b.hint}><span className="num">{no}</span>{b.name}</header>
+                    {/* カードではなく、ビートや章に付けた伏線はビートの列の上に出す */}
+                    <ForeshadowChips plotId={plotId} items={[
+                      ...foreshadows.filter((f) => !f.plantSceneId && placeBeat(f, 'plant', chapters, scenes) === no).map((f) => ({ f, side: 'plant' as const })),
+                      ...foreshadows.filter((f) => !f.payoffSceneId && placeBeat(f, 'payoff', chapters, scenes) === no).map((f) => ({ f, side: 'payoff' as const })),
+                    ]} />
                     {list.map(card)}
                     <button className="add-card" onClick={() => setEditing({ newIn: no })}>＋</button>
                   </div>

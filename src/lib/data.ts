@@ -185,10 +185,34 @@ type ForeshadowInput = {
   detail?: string;
   plantChapterId?: string | null;
   plantBeat?: string | number | null;
+  plantSceneId?: string | null;
   payoffChapterId?: string | null;
   payoffBeat?: string | number | null;
+  payoffSceneId?: string | null;
   status?: 'open' | 'resolved';
 };
+
+/**
+ * 張る／回収する場所は、ビート・カード・章の3つの単位でそれぞれ持てる（全部でも、どれかだけでもいい）。
+ * 渡されたものだけ変える（null で外す）
+ */
+async function placeInput(plotId: string, side: 'plant' | 'payoff', input: ForeshadowInput) {
+  const out: Partial<Foreshadow> = {};
+  const chapterId = input[`${side}ChapterId`];
+  const beat = input[`${side}Beat`];
+  const sceneId = input[`${side}SceneId`];
+  if (chapterId !== undefined) out[`${side}ChapterId`] = await checkChapterInPlot(plotId, chapterId);
+  if (beat !== undefined) out[`${side}Beat`] = beatNo(beat);
+  if (sceneId !== undefined) out[`${side}SceneId`] = await checkSceneInPlot(plotId, sceneId);
+  return out;
+}
+
+async function checkSceneInPlot(plotId: string, sceneId: string | null | undefined) {
+  if (!sceneId) return null;
+  const [s] = await db().select({ id: scenes.id }).from(scenes).where(and(eq(scenes.id, sceneId), eq(scenes.plotId, plotId)));
+  if (!s) throw new InputError(`このプロットにカードが見つからない: ${sceneId}`);
+  return sceneId;
+}
 
 async function checkChapterInPlot(plotId: string, chapterId: string | null | undefined) {
   if (!chapterId) return null;
@@ -221,10 +245,8 @@ export async function addForeshadow(userId: string, plotId: string, input: Fores
     plotId,
     title,
     detail: input.detail ?? '',
-    plantChapterId: await checkChapterInPlot(plotId, input.plantChapterId),
-    plantBeat: beatNo(input.plantBeat),
-    payoffChapterId: await checkChapterInPlot(plotId, input.payoffChapterId),
-    payoffBeat: beatNo(input.payoffBeat),
+    ...(await placeInput(plotId, 'plant', input)),
+    ...(await placeInput(plotId, 'payoff', input)),
     status: input.status ?? 'open',
   });
   await touch(plotId);
@@ -239,10 +261,7 @@ export async function updateForeshadow(userId: string, id: string, input: Foresh
     set.title = input.title;
   }
   if (input.detail !== undefined) set.detail = input.detail;
-  if (input.plantChapterId !== undefined) set.plantChapterId = await checkChapterInPlot(f.plotId, input.plantChapterId);
-  if (input.plantBeat !== undefined) set.plantBeat = beatNo(input.plantBeat);
-  if (input.payoffChapterId !== undefined) set.payoffChapterId = await checkChapterInPlot(f.plotId, input.payoffChapterId);
-  if (input.payoffBeat !== undefined) set.payoffBeat = beatNo(input.payoffBeat);
+  Object.assign(set, await placeInput(f.plotId, 'plant', input), await placeInput(f.plotId, 'payoff', input));
   if (input.status !== undefined) set.status = input.status;
   await db().update(foreshadows).set(set).where(eq(foreshadows.id, id));
   await touch(f.plotId);

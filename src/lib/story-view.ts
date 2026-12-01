@@ -46,3 +46,56 @@ export function moodOf(s: { mood: number | null; emotion: string }): number | nu
 export const STC_GUIDE: Record<number, number> = {
   1: 0, 2: 0, 3: -1, 4: -2, 5: -1, 6: 1, 7: 1, 8: 2, 9: 4, 10: 1, 11: -4, 12: -5, 13: -1, 14: 3, 15: 4,
 };
+
+// ---------------- 伏線の場所 ----------------
+
+type ForeshadowLike = {
+  plantChapterId: string | null; plantBeat: number | null; plantSceneId: string | null;
+  payoffChapterId: string | null; payoffBeat: number | null; payoffSceneId: string | null;
+};
+type ChapterLike = { id: string; title: string; beatNo: number | null };
+type SceneRef = { id: string; title: string; beatNo: number | null };
+export type Side = 'plant' | 'payoff';
+
+const pick = (f: ForeshadowLike, side: Side) => side === 'plant'
+  ? { chapterId: f.plantChapterId, beat: f.plantBeat, sceneId: f.plantSceneId }
+  : { chapterId: f.payoffChapterId, beat: f.payoffBeat, sceneId: f.payoffSceneId };
+
+export type Grain = 'beat' | 'scene' | 'chapter';
+
+/** 張る／回収するビート。ビートを決めていなければ、カード → 章のビートを使う。わからなければ null */
+export function placeBeat(f: ForeshadowLike, side: Side, chapters: ChapterLike[], scenes: SceneRef[]): number | null {
+  const p = pick(f, side);
+  if (p.beat) return p.beat;
+  if (p.sceneId) { const b = scenes.find((s) => s.id === p.sceneId)?.beatNo; if (b) return b; }
+  if (p.chapterId) { const b = chapters.find((c) => c.id === p.chapterId)?.beatNo; if (b) return b; }
+  return null;
+}
+
+/**
+ * 工程表の横軸の何列目か（1から）。
+ * beat: 15ビート（決めていなければカード・章から出す） / scene: カードの語り順 / chapter: 章の順
+ */
+export function placeColumn(
+  f: ForeshadowLike, side: Side, grain: Grain,
+  chapters: (ChapterLike & { position: number })[], scenes: (SceneRef & { position: number; day: number | null; time: string | null })[],
+): number | null {
+  const p = pick(f, side);
+  if (grain === 'beat') return placeBeat(f, side, chapters, scenes);
+  if (grain === 'scene') {
+    const i = inStoryOrder(scenes).findIndex((s) => s.id === p.sceneId);
+    return i < 0 ? null : i + 1;
+  }
+  const i = [...chapters].sort((a, b) => a.position - b.position).findIndex((c) => c.id === p.chapterId);
+  return i < 0 ? null : i + 1;
+}
+
+/** 張る／回収する場所の名前。決めてある単位を全部ならべる（例: ビート「9. ミッドポイント」・カード「死体発見」） */
+export function placeName(f: ForeshadowLike, side: Side, chapters: ChapterLike[], scenes: SceneRef[], beatName: (no: number) => string): string {
+  const p = pick(f, side);
+  const parts: string[] = [];
+  if (p.beat) parts.push(beatName(p.beat));
+  if (p.sceneId) parts.push(`カード「${scenes.find((s) => s.id === p.sceneId)?.title ?? '?'}」`);
+  if (p.chapterId) parts.push(`章「${chapters.find((c) => c.id === p.chapterId)?.title ?? '?'}」`);
+  return parts.join('・') || '未定';
+}

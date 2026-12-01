@@ -78,7 +78,7 @@ export const chapters = pgTable('chapters', {
   updatedAt: now(),
 }, (t) => [index('chapters_plot_idx').on(t.plotId)]);
 
-/** 伏線。張る場所 → 回収する場所（章かビート） */
+/** 伏線。張る場所 → 回収する場所。ビート・カード・章の3つの単位でそれぞれ持てる */
 export const foreshadows = pgTable('foreshadows', {
   id: text().primaryKey(),
   plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
@@ -86,8 +86,10 @@ export const foreshadows = pgTable('foreshadows', {
   detail: text().notNull().default(''),
   plantChapterId: text().references(() => chapters.id, { onDelete: 'set null' }),
   plantBeat: integer(),
+  plantSceneId: text().references(() => scenes.id, { onDelete: 'set null' }),
   payoffChapterId: text().references(() => chapters.id, { onDelete: 'set null' }),
   payoffBeat: integer(),
+  payoffSceneId: text().references(() => scenes.id, { onDelete: 'set null' }),
   status: text({ enum: ['open', 'resolved'] }).notNull().default('open'),
   createdAt: now(),
   updatedAt: now(),
