@@ -1,0 +1,132 @@
+'use client';
+import { useRef, useState } from 'react';
+import { addForeshadowAction, deleteForeshadowAction, updateForeshadowAction } from '@/app/actions';
+import { BEATS } from '@/lib/beats';
+import type { PlotFull } from '@/lib/types';
+import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
+
+type F = PlotFull['foreshadows'][number];
+type Filter = 'all' | 'open' | 'resolved';
+
+/** 「章かビート」を1つの select で選ぶ。値は "c:<id>" / "b:<no>" / "" */
+function WhereSelect({ chapterId, beat, chapters, onChange, label }: {
+  chapterId: string | null; beat: number | null; chapters: PlotFull['chapters'];
+  onChange: (v: { chapterId: string | null; beat: number | null }) => void; label: string;
+}) {
+  const value = chapterId ? `c:${chapterId}` : beat ? `b:${beat}` : '';
+  return (
+    <select className="mini" value={value} aria-label={label}
+      onChange={(e) => {
+        const v = e.target.value;
+        onChange(v.startsWith('c:') ? { chapterId: v.slice(2), beat: null } : v.startsWith('b:') ? { chapterId: null, beat: Number(v.slice(2)) } : { chapterId: null, beat: null });
+      }}>
+      <option value="">{label}: 未定</option>
+      {chapters.length > 0 && (
+        <optgroup label="章">
+          {chapters.map((c) => <option key={c.id} value={`c:${c.id}`}>{c.title}</option>)}
+        </optgroup>
+      )}
+      <optgroup label="ビート">
+        {BEATS.map((b) => <option key={b.no} value={`b:${b.no}`}>{b.no}. {b.name}</option>)}
+      </optgroup>
+    </select>
+  );
+}
+
+export function ForeshadowBoard({ initial }: { initial: PlotFull }) {
+  const plotId = initial.plot.id;
+  const [list, setList] = useState(initial.foreshadows);
+  const [chapters, setChapters] = useState(initial.chapters);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [newTitle, setNewTitle] = useState('');
+  const dirty = useRef(new Set<string>());
+  const listRef = useLatest(list);
+
+  const patch = (id: string, p: Partial<F>) => setList((l) => l.map((f) => (f.id === id ? { ...f, ...p } : f)));
+
+  const saveText = useDebounced(async (id: string) => {
+    const f = listRef.current.find((x) => x.id === id);
+    if (!f) return;
+    const r = await updateForeshadowAction(id, { title: f.title, detail: f.detail });
+    if (r.ok) { dirty.current.delete(id); toast('保存した'); } else toast(r.error);
+  });
+
+  const saveNow = async (id: string, input: Parameters<typeof updateForeshadowAction>[1]) => {
+    const r = await updateForeshadowAction(id, input);
+    toast(r.ok ? '保存した' : r.error);
+  };
+
+  usePlotSync<PlotFull>(plotId, initial.plot.updatedAt, (fresh) => {
+    setChapters(fresh.chapters);
+    const old = new Map(listRef.current.map((f) => [f.id, f]));
+    const changed: string[] = [];
+    setList(fresh.foreshadows.map((f) => {
+      const o = old.get(f.id);
+      if (o && dirty.current.has(f.id)) return { ...f, title: o.title, detail: o.detail };
+      if (!o || o.updatedAt !== f.updatedAt) changed.push(f.id);
+      return f;
+    }));
+    requestAnimationFrame(() => changed.forEach((id) => flash(document.querySelector(`[data-fs="${id}"]`))));
+  });
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    const r = await addForeshadowAction(plotId, { title: newTitle });
+    if (!r.ok) return toast(r.error);
+    const now = new Date().toISOString();
+    setList((l) => [...l, { id: r.value, plotId, title: newTitle.trim(), detail: '', plantChapterId: null, plantBeat: null, payoffChapterId: null, payoffBeat: null, status: 'open', createdAt: now, updatedAt: now }]);
+    setNewTitle('');
+  };
+
+  const open = list.filter((f) => f.status === 'open').length;
+  const shown = list.filter((f) => filter === 'all' || f.status === filter);
+
+  return (
+    <main className="page narrow" style={{ paddingTop: 20 }}>
+      <form onSubmit={add} style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+        <input className="field" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="新しい伏線（例: 氷室の靴の白い砂）" />
+        <button className="btn primary">足す</button>
+      </form>
+
+      <div className="filter">
+        {([['all', `すべて ${list.length}`], ['open', `未回収 ${open}`], ['resolved', `回収ずみ ${list.length - open}`]] as const).map(([k, label]) => (
+          <button key={k} className={`btn small${filter === k ? ' on' : ''}`} onClick={() => setFilter(k)}>{label}</button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="empty panel"><p>{list.length ? 'ここに出る伏線はない' : 'まだ伏線がない。上から足すか、Claude に「この章の伏線を登録して」と頼んでね。'}</p></div>
+      ) : (
+        <div className="fs-list">
+          {shown.map((f) => (
+            <div key={f.id} data-fs={f.id} className={`fs${f.status === 'resolved' ? ' resolved' : ''}`}>
+              <button className="check" title={f.status === 'resolved' ? '未回収にもどす' : '回収した'}
+                onClick={() => { const status = f.status === 'resolved' ? 'open' : 'resolved'; patch(f.id, { status }); saveNow(f.id, { status }); }}>
+                {f.status === 'resolved' ? '✓' : ''}
+              </button>
+              <div>
+                <input className="t" value={f.title}
+                  onChange={(e) => { patch(f.id, { title: e.target.value }); dirty.current.add(f.id); saveText(f.id); }} />
+                <AutoTextarea className="autosize d" style={{ minHeight: '1.5em' }} value={f.detail} placeholder="メモ（どう張って、どう回収するか）"
+                  onChange={(e) => { patch(f.id, { detail: e.target.value }); dirty.current.add(f.id); saveText(f.id); }} />
+                <div className="flow">
+                  <WhereSelect label="張る" chapterId={f.plantChapterId} beat={f.plantBeat} chapters={chapters}
+                    onChange={(v) => { patch(f.id, { plantChapterId: v.chapterId, plantBeat: v.beat }); saveNow(f.id, { plantChapterId: v.chapterId, plantBeat: v.beat }); }} />
+                  <span className="arrow">→</span>
+                  <WhereSelect label="回収" chapterId={f.payoffChapterId} beat={f.payoffBeat} chapters={chapters}
+                    onChange={(v) => { patch(f.id, { payoffChapterId: v.chapterId, payoffBeat: v.beat }); saveNow(f.id, { payoffChapterId: v.chapterId, payoffBeat: v.beat }); }} />
+                </div>
+              </div>
+              <button className="btn small danger" onClick={async () => {
+                if (!confirm(`伏線「${f.title}」を消す？`)) return;
+                await deleteForeshadowAction(f.id);
+                setList((l) => l.filter((x) => x.id !== f.id));
+              }}>消す</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}

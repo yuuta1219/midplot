@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import * as data from '@/lib/data';
+import { makeUser } from './helpers';
+
+describe('プロットと15ビート', () => {
+  it('作ると15ビートが空で入る。番号でも名前でも直せる', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: '名探偵', logline: 'ひとこと' });
+    await data.updateBeat(u, p.id, 'ミッドポイント', '偽りの勝利');
+    await data.updateBeat(u, p.id, 9, '賭け金が上がる', 'append');
+    await data.updateBeat(u, p.id, 'Catalyst', '事件');
+    const beats = await data.getBeats(u, p.id);
+    expect(beats[9]).toBe('偽りの勝利\n\n賭け金が上がる');
+    expect(beats[4]).toBe('事件');
+    expect(beats[1]).toBe('');
+    const [row] = await data.listPlots(u);
+    expect(row.filled).toBe(2);
+    await expect(data.updateBeat(u, p.id, 16, 'x')).rejects.toThrow(/ビート/);
+  });
+
+  it('ほかの人のプロットは見えないし直せない', async () => {
+    const a = await makeUser('a');
+    const b = await makeUser('b');
+    const p = await data.createPlot(a, { title: 'Aの話' });
+    const ch = await data.createChapter(a, p.id, { title: '1章' });
+    await expect(data.getPlot(b, p.id)).rejects.toThrow(data.NotFoundError);
+    await expect(data.updateBeat(b, p.id, 1, 'x')).rejects.toThrow(data.NotFoundError);
+    await expect(data.getChapter(b, ch.id)).rejects.toThrow(data.NotFoundError);
+    await expect(data.updateChapter(b, ch.id, { body: 'x' })).rejects.toThrow(data.NotFoundError);
+    expect(await data.listPlots(b)).toEqual([]);
+  });
+
+  it('何か変わると updatedAt が進む（画面の自動反映）', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const v1 = await data.plotVersion(u, p.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await data.updateBeat(u, p.id, 1, 'a');
+    expect(await data.plotVersion(u, p.id)).not.toBe(v1);
+  });
+});
+
+describe('本文の章', () => {
+  it('作る・一部を置きかえる・足す・並べかえる', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const c1 = await data.createChapter(u, p.id, { title: '一', body: '雨が降っていた。猫が鳴いた。', beat: 'オープニング・イメージ' });
+    const c2 = await data.createChapter(u, p.id, { title: '二' });
+    expect(c1.beatNo).toBe(1);
+    expect(c2.position).toBe(c1.position + 1);
+
+    await data.editChapterText(u, c1.id, '猫が鳴いた', '犬が吠えた');
+    await data.appendChapter(u, c1.id, '夜が来た。');
+    expect((await data.getChapter(u, c1.id)).body).toBe('雨が降っていた。犬が吠えた。\n\n夜が来た。');
+
+    await expect(data.editChapterText(u, c1.id, '存在しない', 'x')).rejects.toThrow(/見つからない/);
+    await data.updateChapter(u, c2.id, { body: 'あ、あ、あ' });
+    await expect(data.editChapterText(u, c2.id, 'あ', 'い')).rejects.toThrow(/3 か所/);
+    await data.editChapterText(u, c2.id, 'あ', 'い', true);
+    expect((await data.getChapter(u, c2.id)).body).toBe('い、い、い');
+
+    await data.moveChapter(u, c2.id, 'up');
+    expect((await data.listChapters(u, p.id)).map((c) => c.title)).toEqual(['二', '一']);
+  });
+
+  it('置きかえ文に $ があってもそのまま入る', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const c = await data.createChapter(u, p.id, { title: '一', body: '値段はX' });
+    await data.editChapterText(u, c.id, 'X', '$& と $1');
+    expect((await data.getChapter(u, c.id)).body).toBe('値段は$& と $1');
+  });
+});
+
+describe('伏線', () => {
+  it('張る→回収、未回収だけの一覧、ほかのプロットの章は付けられない', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const other = await data.createPlot(u, { title: 'o' });
+    const c = await data.createChapter(u, p.id, { title: '一' });
+    const oc = await data.createChapter(u, other.id, { title: '別' });
+
+    const f = await data.addForeshadow(u, p.id, { title: '白い砂', plantChapterId: c.id, payoffBeat: 'フィナーレ' });
+    expect(f.status).toBe('open');
+    expect(f.payoffBeat).toBe(14);
+    await data.addForeshadow(u, p.id, { title: '盾' });
+    expect(await data.listForeshadows(u, p.id, 'open')).toHaveLength(2);
+
+    await data.updateForeshadow(u, f.id, { status: 'resolved' });
+    expect((await data.listForeshadows(u, p.id, 'open')).map((x) => x.title)).toEqual(['盾']);
+
+    await expect(data.addForeshadow(u, p.id, { title: 'x', plantChapterId: oc.id })).rejects.toThrow(/章が見つからない/);
+
+    // 章を消すと伏線の章のリンクだけ外れる
+    await data.deleteChapter(u, c.id);
+    expect((await data.getForeshadow(u, f.id)).plantChapterId).toBeNull();
+  });
+});
+
+describe('MCP のトークン', () => {
+  it('作ったトークンで userId が引ける。消すと使えない', async () => {
+    const u = await makeUser();
+    const { id, token } = await data.createToken(u, 'Claude Code');
+    expect(token.startsWith('mp_')).toBe(true);
+    expect(await data.userIdFromToken(token)).toBe(u);
+    expect(await data.userIdFromToken('mp_wrong')).toBeNull();
+    expect(await data.userIdFromToken(undefined)).toBeNull();
+    const [row] = await data.listTokens(u);
+    expect(row).not.toHaveProperty('tokenHash');
+    await data.deleteToken(u, id);
+    expect(await data.userIdFromToken(token)).toBeNull();
+  });
+});

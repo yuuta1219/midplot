@@ -1,0 +1,110 @@
+'use client';
+import { useRef, useState } from 'react';
+import { updateBeatAction, updatePlotInfoAction } from '@/app/actions';
+import { ACTS, BEATS } from '@/lib/beats';
+import type { PlotFull } from '@/lib/types';
+import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
+
+export function BeatsBoard({ initial }: { initial: PlotFull }) {
+  const plotId = initial.plot.id;
+  const [title, setTitle] = useState(initial.plot.title);
+  const [logline, setLogline] = useState(initial.plot.logline);
+  const [beats, setBeats] = useState(initial.beats);
+  const [foreshadows, setForeshadows] = useState(initial.foreshadows);
+  const dirty = useRef(new Set<string>()); // 打っている途中の欄（外の変更で上書きしない）
+  const saved = useRef({ title: initial.plot.title, logline: initial.plot.logline, beats: { ...initial.beats } });
+
+  // 保存のときに最新の値を読むため
+  const titleRef = useLatest(title);
+  const loglineRef = useLatest(logline);
+  const beatsRef = useLatest(beats);
+
+  const save = useDebounced(async (key: string) => {
+    let r;
+    if (key === 'info') {
+      const t = titleRef.current, l = loglineRef.current;
+      r = await updatePlotInfoAction(plotId, { title: t, logline: l });
+      if (r.ok) saved.current = { ...saved.current, title: t, logline: l };
+    } else {
+      const no = Number(key);
+      const text = beatsRef.current[no];
+      r = await updateBeatAction(plotId, no, text);
+      if (r.ok) saved.current.beats[no] = text;
+    }
+    if (r.ok) { dirty.current.delete(key); toast('保存した'); } else toast(r.error);
+  });
+
+  usePlotSync<PlotFull>(plotId, initial.plot.updatedAt, (fresh) => {
+    setForeshadows(fresh.foreshadows);
+    if (!dirty.current.has('info')) {
+      if (fresh.plot.title !== saved.current.title) setTitle(fresh.plot.title);
+      if (fresh.plot.logline !== saved.current.logline) setLogline(fresh.plot.logline);
+      saved.current.title = fresh.plot.title;
+      saved.current.logline = fresh.plot.logline;
+    }
+    const changed: number[] = [];
+    const next = { ...beatsRef.current };
+    for (const b of BEATS) {
+      const v = fresh.beats[b.no] ?? '';
+      if (dirty.current.has(String(b.no)) || v === saved.current.beats[b.no]) continue;
+      next[b.no] = v;
+      saved.current.beats[b.no] = v;
+      changed.push(b.no);
+    }
+    if (changed.length) {
+      setBeats(next);
+      requestAnimationFrame(() => changed.forEach((no) => flash(document.querySelector(`[data-beat="${no}"]`))));
+    }
+  });
+
+  const filled = BEATS.filter((b) => beats[b.no]?.trim()).length;
+
+  return (
+    <main className="page" style={{ paddingTop: 20 }}>
+      <input className="title-input" value={title} placeholder="タイトル"
+        onChange={(e) => { setTitle(e.target.value); dirty.current.add('info'); save('info'); }} />
+      <AutoTextarea className="logline-input" value={logline} placeholder="ログライン（この話をひとことで）"
+        onChange={(e) => { setLogline(e.target.value); dirty.current.add('info'); save('info'); }} />
+
+      <div className="progress">
+        <div className="segs">
+          {BEATS.map((b) => <i key={b.no} className={`a${b.act}${beats[b.no]?.trim() ? ' on' : ''}`} title={`${b.no}. ${b.name}`} />)}
+        </div>
+        <span>15ビート中 {filled} 書いた</span>
+      </div>
+
+      <section className="board">
+        {ACTS.map((a) => {
+          const list = BEATS.filter((b) => b.act === a.act);
+          return (
+            <div key={a.act} className={`act a${a.act}`}>
+              <h2>{a.name}<small>p.{list[0].page.split('-')[0]}–{list.at(-1)!.page.split('-').at(-1)}</small></h2>
+              {list.map((b) => {
+                const plants = foreshadows.filter((f) => f.plantBeat === b.no);
+                const payoffs = foreshadows.filter((f) => f.payoffBeat === b.no);
+                return (
+                  <article key={b.no} data-beat={b.no} className={`card${beats[b.no]?.trim() ? ' filled' : ''}`}>
+                    <header><span className="num">{b.no}</span><span className="name">{b.name}</span><span className="en">{b.en}</span></header>
+                    <div className="hint">{b.hint}</div>
+                    <AutoTextarea className="autosize" placeholder="ここに書く" value={beats[b.no] ?? ''}
+                      onChange={(e) => {
+                        setBeats((s) => ({ ...s, [b.no]: e.target.value }));
+                        dirty.current.add(String(b.no));
+                        save(String(b.no));
+                      }} />
+                    {(plants.length > 0 || payoffs.length > 0) && (
+                      <div className="links">
+                        {plants.map((f) => <span key={`p${f.id}`} className="chip" title="このビートで張る伏線">張る: {f.title}</span>)}
+                        {payoffs.map((f) => <span key={`r${f.id}`} className="chip" title="このビートで回収する伏線">回収: {f.title}{f.status === 'resolved' ? ' ✓' : ''}</span>)}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          );
+        })}
+      </section>
+    </main>
+  );
+}

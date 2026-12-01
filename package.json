@@ -2,12 +2,42 @@
   "name": "midplot",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "description": "三幕構成（Save the Cat の15ビート）で話を管理する。MCP で Claude から直せて、ブラウザで見られる",
   "scripts": {
-    "start": "node board.mjs",
-    "mcp": "node mcp.mjs",
-    "test": "node --test test/*.test.mjs"
+    "dev": "mkdir -p .data && pglite-server --db=.data/pglite --port=5433 --max-connections=10 --include-database-url --run \"npm run dev:app\"",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "dev:app": "drizzle-kit migrate && next dev",
+    "db:server": "mkdir -p .data && pglite-server --db=.data/pglite --port=5433 --max-connections=10"
   },
-  "engines": { "node": ">=22" }
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "better-auth": "^1.7.29",
+    "drizzle-orm": "^0.45.4",
+    "mcp-handler": "^2.4.0",
+    "next": "16.4.6",
+    "pg": "^8.23.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^3.2.7"
+  }
 }
