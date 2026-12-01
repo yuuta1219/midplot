@@ -63,3 +63,23 @@ describe('MCP', () => {
     expect(denied.isError).toBe(true);
   });
 });
+
+describe('MCP のシーンカード', () => {
+  it('作って、動かして、時系列で読める', async () => {
+    const u = await makeUser('me');
+    const { token } = await data.createToken(u, 'test');
+    const p = await data.createPlot(u, { title: '名探偵' });
+    const id = (t: string) => t.match(/id=(\S+)/)![1];
+    const a = id(textOf(await call(token, 'add_scene', { plot_id: p.id, title: '死体発見', beat: 9, day: 1, time: '22:30' })));
+    id(textOf(await call(token, 'add_scene', { plot_id: p.id, title: '殺し（回想）', beat: 12, day: 1, time: '20:40' })));
+    const c = id(textOf(await call(token, 'add_scene', { plot_id: p.id, title: '配信開始', beat: 1, day: 1, time: '09:00' })));
+    await call(token, 'move_scene', { scene_id: c, beat: 9, before_scene_id: a });
+
+    const story = textOf(await call(token, 'list_scenes', { plot_id: p.id }));
+    expect(story.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.replace(/ id=.*/, '')))
+      .toEqual(['- #1 [9. ミッドポイント]［1日目 09:00］ 配信開始', '- #2 [9. ミッドポイント]［1日目 22:30］ 死体発見', '- #3 [12. 心の暗闇]［1日目 20:40］ 殺し（回想）']);
+    const time = textOf(await call(token, 'list_scenes', { plot_id: p.id, order: 'time' }));
+    expect(time.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.match(/#\d+/)![0])).toEqual(['#1', '#3', '#2']);
+    expect(textOf(await call(token, 'read_plot', { plot_id: p.id }))).toContain('シーンカード（語り順・3/40枚）');
+  });
+});

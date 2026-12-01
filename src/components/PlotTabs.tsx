@@ -7,6 +7,8 @@ export function PlotTabs({ plotId }: { plotId: string }) {
   const base = `/plots/${plotId}`;
   const tabs = [
     { href: base, label: '15ビート' },
+    { href: `${base}/board`, label: 'カード' },
+    { href: `${base}/timeline`, label: '時系列' },
     { href: `${base}/chapters`, label: '本文' },
     { href: `${base}/foreshadows`, label: '伏線' },
   ];

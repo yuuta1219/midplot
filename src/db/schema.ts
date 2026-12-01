@@ -93,6 +93,25 @@ export const foreshadows = pgTable('foreshadows', {
   updatedAt: now(),
 }, (t) => [index('foreshadows_plot_idx').on(t.plotId)]);
 
+/**
+ * シーンカード（Save the Cat の「ボード」の40枚）。
+ * 語り順は (beatNo, position)。作中の時刻は (day, time) で、時系列表はこれで並べる
+ */
+export const scenes = pgTable('scenes', {
+  id: text().primaryKey(),
+  plotId: text().notNull().references(() => plots.id, { onDelete: 'cascade' }),
+  beatNo: integer(), // null はまだボードに置いていないカード
+  position: integer().notNull(), // 同じビートの中での順番
+  title: text().notNull(),
+  summary: text().notNull().default(''),
+  emotion: text().notNull().default(''), // 感情の変化（例: "+→−"）
+  conflict: text().notNull().default(''), // 対立（だれ ＞＜ だれ）
+  day: integer(), // 作中の何日目か
+  time: text(), // 作中の時刻 "HH:MM"
+  createdAt: now(),
+  updatedAt: now(),
+}, (t) => [index('scenes_plot_idx').on(t.plotId)]);
+
 /** MCP 用のトークン（ハッシュだけ持つ） */
 export const apiTokens = pgTable('api_tokens', {
   id: text().primaryKey(),

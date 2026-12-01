@@ -2,7 +2,12 @@
 
 三幕構成（Save the Cat の15ビート）で小説を書く Web アプリ。Claude から MCP で直せる。
 
-- Google でログイン → プロット一覧 → プロットのページ（**15ビート / 本文 / 伏線** のタブ）
+- Google でログイン → プロット一覧 → プロットのページ（タブ）
+  - **15ビート**: 三幕を3列のカードで
+  - **カード**: Save the Cat の「ボード」。4段（第一幕／第二幕前半／第二幕後半／第三幕）にシーンカード40枚を置く。ドラッグで並べかえ。感情の変化・対立・作中の日時を持てる
+  - **時系列**: カードを作中の日時の順にならべた表。語られる順（#）も出して、回想・真相のように「あとで語られる」場面に印をつける
+  - **本文**: 章ごとの原稿
+  - **伏線**: 工程表（横軸が15ビート、● 張る → ◆ 回収、回収先が未定なら点線）と一覧
 - **MCP**（`/api/mcp`）: Claude Code / Desktop から、自分のプロットのビート・本文・伏線を読み書きできる
 - Claude が直した内容は、開いている画面に3秒以内に出る（変わった欄が一瞬光る）
 
@@ -42,11 +47,13 @@ Claude Desktop は `mcp-remote` 経由（設定画面に JSON が出る）。
 | `edit_chapter` | 本文の一部を置きかえる（old_text → new_text） |
 | `append_chapter` | 本文のうしろに足す |
 | `list_foreshadows` / `add_foreshadow` / `update_foreshadow` | 伏線の一覧 / 登録 / 回収・直す |
+| `list_scenes` | シーンカードの一覧（`order="time"` で時系列） |
+| `add_scene` / `update_scene` / `move_scene` | カードを作る / 直す / ビートの中で動かす |
 
 削除は MCP からはできない（画面からだけ）。
 
 ## しくみ
-- Next.js 16（App Router）・better-auth（Google）・Drizzle・Postgres（`pg` ドライバー）
+- Next.js 16（App Router）・better-auth（Google）・Drizzle・Postgres（`pg` ドライバー）。CSS は `src/app/globals.css` だけ（Tailwind は使っていない）
 - データの読み書きは `src/lib/data.ts` に集めて、画面（Server Action）と MCP の両方がそこを通る。どの関数も userId で持ち主を確かめる
 - MCP のトークンは DB にハッシュだけ持つ
 

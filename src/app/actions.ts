@@ -62,3 +62,20 @@ export const deleteForeshadowAction = async (id: string) =>
 export const createTokenAction = async (name: string) => run((u) => data.createToken(u, name));
 
 export const deleteTokenAction = async (id: string) => run((u) => data.deleteToken(u, id).then(() => null));
+
+type SceneForm = {
+  title?: string; summary?: string; emotion?: string; conflict?: string;
+  beat?: number | null; day?: number | null; time?: string | null;
+};
+
+export const createSceneAction = async (plotId: string, input: SceneForm) =>
+  run(async (u) => (await data.createScene(u, plotId, input)).id);
+
+export const updateSceneAction = async (id: string, input: SceneForm) =>
+  run(async (u) => { await data.updateScene(u, id, input); return null; });
+
+export const moveSceneAction = async (id: string, beat: number | null, beforeId: string | null) =>
+  run(async (u) => { await data.moveScene(u, id, beat, beforeId); return null; });
+
+export const deleteSceneAction = async (id: string) =>
+  run((u) => data.deleteScene(u, id).then(() => null));

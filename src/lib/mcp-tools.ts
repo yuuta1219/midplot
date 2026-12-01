@@ -34,6 +34,13 @@ function foreshadowLine(f: data.Foreshadow, chapters: data.ChapterSummary[]) {
   return `- [${mark}] ${f.title} id=${f.id}\n  張る: ${where(f.plantChapterId, f.plantBeat)} → 回収: ${where(f.payoffChapterId, f.payoffBeat)}${f.detail ? `\n  メモ: ${f.detail}` : ''}`;
 }
 
+function sceneLine(s: data.Scene, order?: number) {
+  const when = s.day !== null || s.time ? `［${s.day !== null ? `${s.day}日目` : ''}${s.time ? ` ${s.time}` : ''}］` : '';
+  const beat = s.beatNo ? `[${beatLabel(s.beatNo)}]` : '[未配置]';
+  const extra = [s.emotion && `感情 ${s.emotion}`, s.conflict && `対立 ${s.conflict}`].filter(Boolean).join('・');
+  return `- ${order ? `#${order} ` : ''}${beat}${when} ${s.title} id=${s.id}${s.summary ? `\n  ${s.summary.replace(/\n/g, ' ')}` : ''}${extra ? `\n  ${extra}` : ''}`;
+}
+
 export function registerTools(server: Server, userId: string) {
   const tool = <S extends z.ZodObject>(
     name: string,
@@ -59,7 +66,7 @@ export function registerTools(server: Server, userId: string) {
   }, true);
 
   tool('read_plot', 'プロットの全体を読む: ログライン・15ビートの本文・章の一覧（本文は含まない）・伏線。直す前にまずこれで全体を見る', z.object({ plot_id: plotId }), async ({ plot_id }) => {
-    const { plot, beats, chapters, foreshadows } = await data.getPlotFull(userId, plot_id);
+    const { plot, beats, chapters, foreshadows, scenes } = await data.getPlotFull(userId, plot_id);
     const out = [`# ${plot.title}`, `ログライン: ${plot.logline || '（まだ空）'}`, `画面: ${appUrl()}/plots/${plot.id}`, ''];
     for (const a of ACTS) {
       out.push(`## ${a.name}`);
@@ -68,7 +75,8 @@ export function registerTools(server: Server, userId: string) {
       }
     }
     out.push('## 章', chapters.length ? chapters.map(chapterLine).join('\n') : '（まだない）', '');
-    out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters)).join('\n') : '（まだない）');
+    out.push('## 伏線', foreshadows.length ? foreshadows.map((f) => foreshadowLine(f, chapters)).join('\n') : '（まだない）', '');
+    out.push(`## シーンカード（語り順・${scenes.length}/40枚）`, scenes.length ? scenes.map((x, i) => sceneLine(x, i + 1)).join('\n') : '（まだない）');
     return out.join('\n');
   }, true);
 
@@ -128,6 +136,46 @@ export function registerTools(server: Server, userId: string) {
       return `書きかえた: ${c.title}（${[...c.body].length}字）`;
     });
 
+  // ---- シーンカード ----
+  const sceneFields = {
+    summary: z.string().optional().describe('何が起きるか'),
+    emotion: z.string().optional().describe('感情の変化（例: "+→−"）'),
+    conflict: z.string().optional().describe('対立（例: "氷室 ＞＜ やにかわ"）'),
+    day: z.number().int().nullable().optional().describe('作中の何日目か（1日目なら 1）'),
+    time: z.string().nullable().optional().describe('作中の時刻 "HH:MM"'),
+  };
+
+  tool('list_scenes', 'シーンカード（Save the Cat のボードの40枚）の一覧。order="story" で語り順、"time" で作中の時刻の順（時系列）',
+    z.object({ plot_id: plotId, order: z.enum(['story', 'time']).optional() }),
+    async ({ plot_id, order }) => {
+      const list = await data.listScenes(userId, plot_id);
+      if (!list.length) return 'まだカードがない。add_scene で作れる。';
+      const storyNo = new Map(list.map((s, i) => [s.id, i + 1]));
+      const shown = order === 'time' ? data.sortByStoryTime(list) : list;
+      return shown.map((s) => sceneLine(s, storyNo.get(s.id))).join('\n') + (order === 'time' ? '\n（#は語り順）' : '');
+    }, true);
+
+  tool('add_scene', 'シーンカードを作る。beat を付けるとボードのそのビートのいちばんうしろに置く。day/time で作中の日時を付けると時系列表に出る',
+    z.object({ plot_id: plotId, title: z.string(), beat: beatRef.nullable().optional(), ...sceneFields }),
+    async ({ plot_id, ...rest }) => {
+      const s = await data.createScene(userId, plot_id, rest);
+      return `作った: ${s.title} id=${s.id}`;
+    });
+
+  tool('update_scene', 'シーンカードを直す。beat を変えると新しいビートのいちばんうしろへ動く（順番まで決めるなら move_scene）',
+    z.object({ scene_id: z.string(), title: z.string().optional(), beat: beatRef.nullable().optional(), ...sceneFields }),
+    async ({ scene_id, ...rest }) => {
+      const s = await data.updateScene(userId, scene_id, rest);
+      return `直した: ${s.title}`;
+    });
+
+  tool('move_scene', 'シーンカードを動かす。beat のビートへ移して、before_scene_id のカードの前に入れる（省略でいちばんうしろ）。beat=null でボードから外す',
+    z.object({ scene_id: z.string(), beat: beatRef.nullable(), before_scene_id: z.string().optional() }),
+    async ({ scene_id, beat, before_scene_id }) => {
+      const s = await data.moveScene(userId, scene_id, beat, before_scene_id);
+      return `動かした: ${s.title} → ${s.beatNo ? beatLabel(s.beatNo) : '未配置'}`;
+    });
+
   // ---- 伏線 ----
   const where = {
     plant_chapter_id: z.string().nullable().optional().describe('張る章の id'),
@@ -163,4 +211,5 @@ export const MCP_INSTRUCTIONS = `midplot: 三幕構成（Save the Cat の15ビ�
 - まず list_plots → read_plot で全体を見る
 - 15ビートは update_beat、本文は章ごとに read_chapter → edit_chapter（一部の置きかえ）/ append_chapter
 - 伏線は add_foreshadow で登録し、回収したら update_foreshadow で status="resolved"
+- 場面はシーンカード（add_scene / move_scene）。作中の日時（day/time）を付けると list_scenes order="time" で時系列になる
 - 直した内容は Web の画面にすぐ出る`;

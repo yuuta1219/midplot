@@ -1,11 +1,11 @@
 // データの読み書きはすべてここを通す（画面の Server Action も MCP も）。
 // どの関数も userId を受けとって、その人のプロットかを確かめる。
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { BEATS, findBeat } from './beats';
 
-const { plots, beats, chapters, foreshadows, apiTokens } = schema;
+const { plots, beats, chapters, foreshadows, scenes, apiTokens } = schema;
 
 export class NotFoundError extends Error {}
 export class InputError extends Error {}
@@ -13,6 +13,7 @@ export class InputError extends Error {}
 export type Plot = typeof plots.$inferSelect;
 export type Chapter = typeof chapters.$inferSelect;
 export type Foreshadow = typeof foreshadows.$inferSelect;
+export type Scene = typeof scenes.$inferSelect;
 export type ChapterSummary = Omit<Chapter, 'body'> & { chars: number };
 
 const touch = (plotId: string) => db().update(plots).set({ updatedAt: new Date() }).where(eq(plots.id, plotId));
@@ -254,16 +255,136 @@ export async function deleteForeshadow(userId: string, id: string) {
   await touch(f.plotId);
 }
 
+// ---------------- シーンカード（ボード） ----------------
+
+type SceneInput = {
+  title?: string;
+  summary?: string;
+  emotion?: string;
+  conflict?: string;
+  beat?: string | number | null;
+  day?: number | null;
+  time?: string | null;
+};
+
+/** "9:5" "21:50" "2150" などを "HH:MM" にそろえる。空なら null */
+export function normalizeTime(t: string | null | undefined): string | null {
+  if (t === undefined || t === null || t.trim() === '') return null;
+  const m = t.trim().replace('：', ':').match(/^(\d{1,2}):?(\d{2})$/);
+  if (!m || Number(m[1]) > 47 || Number(m[2]) > 59) throw new InputError(`時刻は HH:MM で（例: 21:50）: ${t}`);
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
+
+function normalizeDay(d: number | null | undefined): number | null | undefined {
+  if (d === undefined || d === null) return d;
+  if (!Number.isInteger(d)) throw new InputError(`日は整数で（1日目なら 1）: ${d}`);
+  return d;
+}
+
+/** 語り順（ビート順 → ビートの中の順番。ボードに置いていないカードは最後） */
+export async function listScenes(userId: string, plotId: string): Promise<Scene[]> {
+  await getPlot(userId, plotId);
+  const rows = await db().select().from(scenes).where(eq(scenes.plotId, plotId));
+  return rows.sort((a, b) => (a.beatNo ?? 99) - (b.beatNo ?? 99) || a.position - b.position);
+}
+
+/** 作中の時刻の順（日 → 時刻。時刻がないものはその日の最後、日がないものは最後） */
+export function sortByStoryTime<T extends { day: number | null; time: string | null }>(list: T[]): T[] {
+  return [...list].sort((a, b) =>
+    (a.day ?? Infinity) - (b.day ?? Infinity) || (a.time ?? '99:99').localeCompare(b.time ?? '99:99'));
+}
+
+export async function getScene(userId: string, id: string): Promise<Scene> {
+  const [row] = await db().select({ s: scenes }).from(scenes)
+    .innerJoin(plots, eq(plots.id, scenes.plotId))
+    .where(and(eq(scenes.id, id), eq(plots.userId, userId)));
+  if (!row) throw new NotFoundError(`カードが見つからない: ${id}`);
+  return row.s;
+}
+
+async function nextPosition(plotId: string, beat: number | null) {
+  const rows = await db().select({ p: scenes.position }).from(scenes)
+    .where(and(eq(scenes.plotId, plotId), beat === null ? isNull(scenes.beatNo) : eq(scenes.beatNo, beat)));
+  return rows.reduce((m, r) => Math.max(m, r.p), 0) + 1;
+}
+
+export async function createScene(userId: string, plotId: string, input: SceneInput) {
+  await getPlot(userId, plotId);
+  const title = input.title?.trim();
+  if (!title) throw new InputError('カードのタイトルを入れて');
+  const beat = beatNo(input.beat);
+  const id = randomUUID();
+  await db().insert(scenes).values({
+    id, plotId, title, beatNo: beat, position: await nextPosition(plotId, beat),
+    summary: input.summary ?? '', emotion: input.emotion ?? '', conflict: input.conflict ?? '',
+    day: normalizeDay(input.day) ?? null, time: normalizeTime(input.time),
+  });
+  await touch(plotId);
+  return getScene(userId, id);
+}
+
+export async function updateScene(userId: string, id: string, input: SceneInput) {
+  const s = await getScene(userId, id);
+  const set: Partial<Scene> = { updatedAt: new Date() };
+  if (input.title !== undefined) {
+    if (!input.title.trim()) throw new InputError('カードのタイトルは空にできない');
+    set.title = input.title;
+  }
+  if (input.summary !== undefined) set.summary = input.summary;
+  if (input.emotion !== undefined) set.emotion = input.emotion;
+  if (input.conflict !== undefined) set.conflict = input.conflict;
+  if (input.day !== undefined) set.day = normalizeDay(input.day);
+  if (input.time !== undefined) set.time = normalizeTime(input.time);
+  if (input.beat !== undefined) {
+    const beat = beatNo(input.beat);
+    if (beat !== s.beatNo) {
+      set.beatNo = beat;
+      set.position = await nextPosition(s.plotId, beat); // 新しいビートのいちばんうしろへ
+    }
+  }
+  await db().update(scenes).set(set).where(eq(scenes.id, id));
+  await touch(s.plotId);
+  return getScene(userId, id);
+}
+
+/** カードを動かす。beat のビートへ移して、beforeId のカードの前（なければいちばんうしろ）に入れる */
+export async function moveScene(userId: string, id: string, beat: string | number | null, beforeId?: string | null) {
+  const s = await getScene(userId, id);
+  const to = beatNo(beat);
+  const lane = (await db().select().from(scenes)
+    .where(and(eq(scenes.plotId, s.plotId), to === null ? isNull(scenes.beatNo) : eq(scenes.beatNo, to))))
+    .filter((x) => x.id !== id)
+    .sort((a, b) => a.position - b.position);
+  let at = beforeId ? lane.findIndex((x) => x.id === beforeId) : -1;
+  if (beforeId && at < 0) throw new InputError(`そのビートに前に入れるカードが見つからない: ${beforeId}`);
+  if (at < 0) at = lane.length;
+  lane.splice(at, 0, { ...s, beatNo: to });
+  for (const [i, x] of lane.entries()) {
+    if (x.id === id || x.position !== i + 1) {
+      await db().update(scenes).set({ position: i + 1, beatNo: to, ...(x.id === id ? { updatedAt: new Date() } : {}) }).where(eq(scenes.id, x.id));
+    }
+  }
+  await touch(s.plotId);
+  return getScene(userId, id);
+}
+
+export async function deleteScene(userId: string, id: string) {
+  const s = await getScene(userId, id);
+  await db().delete(scenes).where(eq(scenes.id, id));
+  await touch(s.plotId);
+}
+
 // ---------------- 画面にまとめて渡す ----------------
 
 export async function getPlotFull(userId: string, plotId: string) {
-  const [plot, beatMap, chapterList, foreshadowList] = await Promise.all([
+  const [plot, beatMap, chapterList, foreshadowList, sceneList] = await Promise.all([
     getPlot(userId, plotId),
     getBeats(userId, plotId),
     listChapters(userId, plotId),
     listForeshadows(userId, plotId),
+    listScenes(userId, plotId),
   ]);
-  return { plot, beats: beatMap, chapters: chapterList, foreshadows: foreshadowList };
+  return { plot, beats: beatMap, chapters: chapterList, foreshadows: foreshadowList, scenes: sceneList };
 }
 
 // ---------------- MCP のトークン ----------------

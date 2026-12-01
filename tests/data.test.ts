@@ -111,3 +111,48 @@ describe('MCP のトークン', () => {
     expect(await data.userIdFromToken(token)).toBeNull();
   });
 });
+
+describe('シーンカード', () => {
+  it('ビートごとに並ぶ。動かすと前に入る。ビートを変えるとうしろへ', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    const a = await data.createScene(u, p.id, { title: 'A', beat: 4 });
+    const b = await data.createScene(u, p.id, { title: 'B', beat: 4 });
+    const c = await data.createScene(u, p.id, { title: 'C', beat: 'Midpoint' });
+    const loose = await data.createScene(u, p.id, { title: '未配置' });
+    const titles = async () => (await data.listScenes(u, p.id)).map((s) => s.title);
+    expect(await titles()).toEqual(['A', 'B', 'C', '未配置']);
+
+    await data.moveScene(u, b.id, 4, a.id); // B を A の前へ
+    expect(await titles()).toEqual(['B', 'A', 'C', '未配置']);
+    await data.moveScene(u, loose.id, 9, c.id); // 未配置を C の前へ
+    expect(await titles()).toEqual(['B', 'A', '未配置', 'C']);
+    await data.updateScene(u, a.id, { beat: 9 }); // ビートを変えるとそのビートのうしろ
+    expect(await titles()).toEqual(['B', '未配置', 'C', 'A']);
+    await data.moveScene(u, c.id, null); // ボードから外す
+    expect(await titles()).toEqual(['B', '未配置', 'A', 'C']);
+  });
+
+  it('作中の時刻でならべる。時刻の書き方をそろえる', async () => {
+    const u = await makeUser();
+    const p = await data.createPlot(u, { title: 't' });
+    await data.createScene(u, p.id, { title: '夜', day: 1, time: '21:50' });
+    await data.createScene(u, p.id, { title: '朝', day: 2, time: '6:30' });
+    await data.createScene(u, p.id, { title: '殺し', day: 1, time: '2040' });
+    await data.createScene(u, p.id, { title: '日だけ', day: 1 });
+    await data.createScene(u, p.id, { title: 'いつか不明' });
+    const sorted = data.sortByStoryTime(await data.listScenes(u, p.id));
+    expect(sorted.map((s) => `${s.title}:${s.day ?? '-'}:${s.time ?? '-'}`))
+      .toEqual(['殺し:1:20:40', '夜:1:21:50', '日だけ:1:-', '朝:2:06:30', 'いつか不明:-:-']);
+    await expect(data.createScene(u, p.id, { title: 'x', time: '25時' })).rejects.toThrow(/HH:MM/);
+  });
+
+  it('ほかの人のカードは触れない', async () => {
+    const a = await makeUser('a');
+    const b = await makeUser('b');
+    const p = await data.createPlot(a, { title: 't' });
+    const s = await data.createScene(a, p.id, { title: 'x' });
+    await expect(data.updateScene(b, s.id, { title: 'y' })).rejects.toThrow(data.NotFoundError);
+    await expect(data.moveScene(b, s.id, 1)).rejects.toThrow(data.NotFoundError);
+  });
+});
