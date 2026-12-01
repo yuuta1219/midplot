@@ -86,7 +86,7 @@ export function placeColumn(
     const i = inStoryOrder(scenes).findIndex((s) => s.id === p.sceneId);
     return i < 0 ? null : i + 1;
   }
-  const i = [...chapters].sort((a, b) => (a.act ?? 0) - (b.act ?? 0) || a.position - b.position).findIndex((c) => c.id === p.chapterId);
+  const i = [...chapters].filter((c) => c.act !== 0).sort((a, b) => (a.act ?? 0) - (b.act ?? 0) || a.position - b.position).findIndex((c) => c.id === p.chapterId);
   return i < 0 ? null : i + 1;
 }
 

@@ -6,6 +6,11 @@ export const ACTS = [
   { act: 3, name: '第三幕' },
 ] as const;
 
+/** 本文の木の置き場所。幕（1〜3）と、物語の外のメモ（0） */
+export const MEMO_ACT = 0;
+export const SECTIONS = [...ACTS, { act: MEMO_ACT, name: 'メモ' }] as const;
+export const actName = (act: number) => SECTIONS.find((a) => a.act === act)?.name ?? `第${act}幕`;
+
 export type Beat = { no: number; act: 1 | 2 | 3; name: string; en: string; page: string; hint: string };
 
 export const BEATS: Beat[] = [

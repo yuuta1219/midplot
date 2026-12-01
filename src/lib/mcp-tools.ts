@@ -1,6 +1,6 @@
 // MCP のツール。どれも「つないだ人（userId）」のデータだけを触る
 import { z } from 'zod';
-import { ACTS, BEATS, beatLabel } from './beats';
+import { ACTS, BEATS, MEMO_ACT, SECTIONS, actName, beatLabel } from './beats';
 import * as ch from './characters';
 import * as data from './data';
 import { placeName, type Side } from './story-view';
@@ -26,9 +26,10 @@ const episodeId = z.string().describe('話の id（list_chapters / read_plot で
 function chapterTree(list: data.ChapterSummary[]) {
   if (!list.length) return '（まだ章がない。create_chapter で作れる）';
   const out: string[] = [];
-  for (const a of ACTS) {
+  for (const a of SECTIONS) {
     const mine = list.filter((c) => c.act === a.act);
-    out.push(`### ${a.name}`);
+    if (a.act === MEMO_ACT && !mine.length) continue; // メモは空なら出さない
+    out.push(`### ${a.name}${a.act === MEMO_ACT ? '（物語の外。設定メモ・ボツ稿など）' : ''}`);
     if (!mine.length) out.push('（章はまだない）');
     mine.forEach((c, i) => {
       out.push(`- 章${i + 1}「${c.title}」（${c.episodes.length}話・${c.chars}字） chapter_id=${c.id}`);
@@ -116,7 +117,7 @@ export function registerTools(server: Server, userId: string) {
     });
 
   // ---- 本文（幕 → 章 → 話） ----
-  const act = z.number().int().min(1).max(3).describe('第何幕か（1〜3）');
+  const act = z.number().int().min(0).max(3).describe('第何幕か（1〜3）。0 はメモ（物語の外。設定メモ・ボツ稿・資料など）');
 
   tool('list_chapters', '本文の目次。幕（1〜3）→ 章 → 話 の木で、id・ビート・字数がわかる', z.object({ plot_id: plotId }), async ({ plot_id }) => {
     return chapterTree(await data.listChapters(userId, plot_id));
@@ -126,13 +127,13 @@ export function registerTools(server: Server, userId: string) {
     z.object({ plot_id: plotId, title: z.string(), act: act.optional(), body: z.string().optional(), beat: beatRef.optional() }),
     async ({ plot_id, ...rest }) => {
       const c = await data.createChapter(userId, plot_id, rest);
-      return `作った: ${ACTS[c.act - 1].name}の章「${c.title}」 chapter_id=${c.id}`;
+      return `作った: ${actName(c.act)}の章「${c.title}」 chapter_id=${c.id}`;
     });
 
   tool('update_chapter', '章の名前を変える・別の幕へ移す', z.object({ chapter_id: chapterId, title: z.string().optional(), act: act.optional() }),
     async ({ chapter_id, ...rest }) => {
       const c = await data.updateChapter(userId, chapter_id, rest);
-      return `直した: ${ACTS[c.act - 1].name}の章「${c.title}」`;
+      return `直した: ${actName(c.act)}の章「${c.title}」`;
     });
 
   tool('create_episode', '章の中に話（本文）を作る（章のいちばんうしろ）。beat でどのビートの話かを付けられる',
@@ -146,7 +147,7 @@ export function registerTools(server: Server, userId: string) {
     const e = await data.getEpisode(userId, episode_id);
     const c = await data.getChapter(userId, e.chapterId);
     const beat = e.beatNo ? `・ビート: ${beatLabel(e.beatNo)}` : '';
-    return `# ${e.title}\n${ACTS[c.act - 1].name}・章「${c.title}」${beat}・字数: ${[...e.body].length}\n\n${e.body || '（本文はまだ空）'}`;
+    return `# ${e.title}\n${actName(c.act)}・章「${c.title}」${beat}・字数: ${[...e.body].length}\n\n${e.body || '（本文はまだ空）'}`;
   }, true);
 
   tool('edit_episode', '話の本文の一部を置きかえる。old_text は本文にちょうど1回だけ出てくる文にする（足りなければ前後の文も含める）。全部置きかえるなら replace_all',
@@ -361,11 +362,23 @@ export function registerTools(server: Server, userId: string) {
   // ---- 並べかえ・相関図の編集 ----
   const dir = z.enum(['up', 'down']).describe('up=1つ前へ / down=1つうしろへ');
 
-  tool('move_chapter', '章を幕の中で1つ前・うしろへ動かす（別の幕へは update_chapter の act）', z.object({ chapter_id: chapterId, direction: dir }),
-    async ({ chapter_id, direction }) => { await data.moveChapter(userId, chapter_id, direction); return '動かした。'; });
+  tool('move_chapter', '章を動かす。direction で1つ前・うしろへ。または act（0〜3。0 はメモ）と before_chapter_id で好きな位置へ（before を省くとその幕のいちばんうしろ）',
+    z.object({ chapter_id: chapterId, direction: dir.optional(), act: act.optional(), before_chapter_id: z.string().optional() }),
+    async ({ chapter_id, direction, act: toAct, before_chapter_id }) => {
+      if (direction) { await data.moveChapter(userId, chapter_id, direction); return '動かした。'; }
+      const cur = await data.getChapter(userId, chapter_id);
+      const c = await data.moveChapterTo(userId, chapter_id, toAct ?? cur.act, before_chapter_id);
+      return `動かした: ${actName(c.act)}の章「${c.title}」`;
+    });
 
-  tool('move_episode', '話を章の中で1つ前・うしろへ動かす（別の章へは update_episode の chapter_id）', z.object({ episode_id: episodeId, direction: dir }),
-    async ({ episode_id, direction }) => { await data.moveEpisode(userId, episode_id, direction); return '動かした。'; });
+  tool('move_episode', '話を動かす。direction で1つ前・うしろへ。または chapter_id と before_episode_id で好きな位置へ（before を省くとその章のいちばんうしろ）',
+    z.object({ episode_id: episodeId, direction: dir.optional(), chapter_id: z.string().optional(), before_episode_id: z.string().optional() }),
+    async ({ episode_id, direction, chapter_id, before_episode_id }) => {
+      if (direction) { await data.moveEpisode(userId, episode_id, direction); return '動かした。'; }
+      const cur = await data.getEpisode(userId, episode_id);
+      const e = await data.moveEpisodeTo(userId, episode_id, chapter_id ?? cur.chapterId, before_episode_id);
+      return `動かした: 話「${e.title}」`;
+    });
 
   tool('update_map', '相関図の名前・種類（surface/truth/pov）・だれから見たか・メモを直す',
     z.object({ map_id: z.string(), name: z.string().optional(), kind: z.enum(['surface', 'truth', 'pov']).optional(), pov_character_id: z.string().nullable().optional(), note: z.string().optional() }),

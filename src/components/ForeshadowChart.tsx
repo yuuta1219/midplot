@@ -31,7 +31,7 @@ function columnsFor(grain: Grain, chapters: Ch[], scenes: Sc[]): Col[] {
       return { key: s.id, label: `#${i + 1}`, sub: s.title, act, actStart: i > 0 && act !== null && prevAct !== null && act !== prevAct, title: `#${i + 1} ${s.title}` };
     });
   }
-  const list = [...chapters].sort((a, b) => a.act - b.act || a.position - b.position);
+  const list = chapters.filter((c) => c.act !== 0).sort((a, b) => a.act - b.act || a.position - b.position); // メモは物語の外なので出さない
   return list.map((c, i) => ({
     key: c.id, label: String(i + 1), sub: c.title, act: c.act, actStart: i > 0 && list[i - 1].act !== c.act, title: c.title,
   }));

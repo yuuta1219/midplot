@@ -108,7 +108,7 @@ export type EpisodeSummary = Omit<Episode, 'body'> & { chars: number };
 export type ChapterSummary = Chapter & { beatNo: number | null; chars: number; episodes: EpisodeSummary[] };
 
 function checkAct(act: number | undefined) {
-  if (act !== undefined && ![1, 2, 3].includes(act)) throw new InputError(`幕は 1〜3: ${act}`);
+  if (act !== undefined && ![0, 1, 2, 3].includes(act)) throw new InputError(`幕は 1〜3（メモは 0）: ${act}`);
 }
 
 /** 章の一覧（幕 → 章の順。中の話の一覧つき） */
@@ -183,6 +183,25 @@ export async function moveChapter(userId: string, chapterId: string, dir: 'up' |
   await db().update(chapters).set({ position: list[j].position }).where(eq(chapters.id, list[i].id));
   await db().update(chapters).set({ position: list[i].position }).where(eq(chapters.id, list[j].id));
   await touch(c.plotId);
+}
+
+/** 章を好きな位置へ動かす。act の幕（0 はメモ）へ移して、beforeId の章の前（なければいちばんうしろ）に入れる */
+export async function moveChapterTo(userId: string, chapterId: string, act: number, beforeId?: string | null) {
+  const c = await getChapter(userId, chapterId);
+  checkAct(act);
+  const lane = (await db().select().from(chapters).where(and(eq(chapters.plotId, c.plotId), eq(chapters.act, act))))
+    .filter((x) => x.id !== chapterId).sort((x, y) => x.position - y.position);
+  let at = beforeId ? lane.findIndex((x) => x.id === beforeId) : lane.length;
+  if (beforeId && at < 0) throw new InputError(`その幕に前に入れる章が見つからない: ${beforeId}`);
+  if (at < 0) at = lane.length;
+  lane.splice(at, 0, { ...c, act });
+  for (const [i, x] of lane.entries()) {
+    if (x.id === chapterId || x.position !== i + 1) {
+      await db().update(chapters).set({ act, position: i + 1, ...(x.id === chapterId ? { updatedAt: new Date() } : {}) }).where(eq(chapters.id, x.id));
+    }
+  }
+  await touch(c.plotId);
+  return getChapter(userId, chapterId);
 }
 
 /** 章を消す（中の話も消える） */
@@ -266,6 +285,26 @@ export async function moveEpisode(userId: string, id: string, dir: 'up' | 'down'
   await db().update(episodes).set({ position: list[j].position }).where(eq(episodes.id, list[i].id));
   await db().update(episodes).set({ position: list[i].position }).where(eq(episodes.id, list[j].id));
   await touch(e.plotId);
+}
+
+/** 話を好きな位置へ動かす。chapterId の章へ移して、beforeId の話の前（なければいちばんうしろ）に入れる */
+export async function moveEpisodeTo(userId: string, id: string, chapterId: string, beforeId?: string | null) {
+  const e = await getEpisode(userId, id);
+  const to = await getChapter(userId, chapterId);
+  if (to.plotId !== e.plotId) throw new InputError('ほかのプロットの章には移せない');
+  const lane = (await db().select().from(episodes).where(eq(episodes.chapterId, chapterId)))
+    .filter((x) => x.id !== id).sort((x, y) => x.position - y.position);
+  let at = beforeId ? lane.findIndex((x) => x.id === beforeId) : lane.length;
+  if (beforeId && at < 0) throw new InputError(`その章に前に入れる話が見つからない: ${beforeId}`);
+  if (at < 0) at = lane.length;
+  lane.splice(at, 0, { ...e, chapterId });
+  for (const [i, x] of lane.entries()) {
+    if (x.id === id || x.position !== i + 1) {
+      await db().update(episodes).set({ chapterId, position: i + 1, ...(x.id === id ? { updatedAt: new Date() } : {}) }).where(eq(episodes.id, x.id));
+    }
+  }
+  await touch(e.plotId);
+  return getEpisode(userId, id);
 }
 
 export async function deleteEpisode(userId: string, id: string) {

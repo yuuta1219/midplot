@@ -182,24 +182,92 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .meta-row .grow { flex: 1; }
 select.mini { padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); max-width: 220px; }
 
-/* ---- 本文の木（幕 → 章 → 話） ---- */
-.tree-act { margin-bottom: 14px; }
-.tree-act h3 { font-size: 12px; letter-spacing: .08em; margin: 0 0 6px; padding: 0 0 4px 8px; border-left: 3px solid var(--c); color: var(--c); }
-.tree-ch { margin-bottom: 4px; }
-.toc.tree li button { padding: 4px 10px 4px 26px; }
-.tree-ch-title { display: block; width: 100%; text-align: left; padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; cursor: pointer; font-weight: 700; color: var(--ink); }
-.tree-ch-title:hover { background: var(--panel); }
-.tree-ch-title.on { background: var(--panel); border-color: var(--line); }
-.tree-ch-title small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); padding-left: 16px; }
-.tree-ch-title .folder { color: var(--muted); margin-right: 4px; font-size: 11px; }
-.tree ol { margin: 0 !important; }
-.add-ep, .add-ch { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 12px; }
-.add-ep:hover, .add-ch:hover { color: var(--ink); }
-.add-ch { padding: 4px 10px; }
-.toc.tree li button.add-ep { color: var(--muted); }
+/* ---- 本文の木（幕 → 章 → 話。ドラッグで動かせる） ---- */
+.mtree { display: flex; flex-direction: column; gap: 14px; }
+.mt-act { border-radius: 12px; padding: 4px 4px 8px; border: 1px dashed transparent; }
+.mt-act.drop-end { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.mt-act-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 6px 8px; border-left: 3px solid var(--c); margin-bottom: 4px; }
+.mt-act-head h3 { margin: 0; font-size: 13px; letter-spacing: .06em; color: var(--c); }
+.mt-act-note { font-size: 11px; color: var(--muted); }
+.mtree .mt-act-head .mt-icon { margin-left: auto; }
+.mt-act.memo { --c: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; padding-top: 12px; }
+.mt-row { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 8px; border: 1px solid transparent; }
+.mt-row:hover { background: var(--panel); }
+.mt-row.on { background: var(--panel); border-color: var(--line); }
+.mt-row.on::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--accent); }
+.mtree .mt-grip { width: 14px; flex: none; text-align: center; color: var(--muted); opacity: 0; cursor: grab; font-size: 12px; user-select: none; }
+.mtree .mt-row:hover .mt-grip { opacity: .7; }
+.mtree .mt-fold { width: 20px; height: 26px; flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0; display: grid; place-items: center; border-radius: 6px; }
+.mtree .mt-fold:hover { color: var(--ink); background: var(--bg); }
+.mtree .mt-fold svg { width: 12px; height: 12px; transition: transform .15s; }
+.mtree .mt-fold.closed svg { transform: rotate(-90deg); }
+.mtree .mt-label { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; cursor: pointer; padding: 6px 4px; color: var(--ink); }
+.mt-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtree .mt-ch-row .mt-title { font-weight: 700; }
+.mt-sub { display: block; font-size: 11px; color: var(--muted); }
+.mtree .mt-icon {
+  flex: none; width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+  cursor: pointer; font-size: 15px; line-height: 1; display: grid; place-items: center; opacity: 0; transition: opacity .1s;
+}
+.mtree .mt-row:hover .mt-icon, .mtree .mt-act-head:hover .mt-icon, .mtree .mt-icon:focus-visible { opacity: 1; }
+.mtree .mt-icon:hover { border-color: var(--accent); color: var(--accent); }
+.mt-eps { list-style: none; margin: 2px 0 6px 18px; padding: 2px 0 2px 8px; border-left: 1px solid var(--line); border-radius: 0 0 0 6px; }
+.mt-eps.drop-end { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.mtree .mt-ep .mt-label { padding: 5px 4px; }
+.dragging { opacity: .35; }
+.drop-before::after { content: ''; position: absolute; left: 6px; right: 6px; top: -3px; height: 3px; border-radius: 2px; background: var(--accent); }
+.mt-ch { position: relative; }
+.mt-ch-row.drop-into { border-color: var(--accent); }
+.mtree .mt-add {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; cursor: pointer; font-size: 13px; color: var(--muted);
+  border: 1px dashed var(--line); background: transparent; border-radius: 8px; padding: 6px 10px; margin-top: 4px; transition: .12s;
+}
+.mtree .mt-add i { font-style: normal; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--line); color: var(--ink); font-size: 13px; flex: none; }
+.mtree .mt-add:hover { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.mtree .mt-add:hover i { background: var(--accent); color: #fff; }
+.mtree .mt-add.ep { border-style: dashed; padding: 4px 8px; font-size: 12.5px; margin-top: 2px; }
+.mtree .mt-add.ch.empty { padding: 12px 10px; }
+.mt-adding { padding: 4px 0; }
+.inline-name input { width: 100%; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); outline: none; font-size: 14px; }
+.inline-hint { display: block; font-size: 11px; color: var(--muted); padding: 2px 4px 0; }
+.mt-help { font-size: 11px; color: var(--muted); margin: 0; padding: 0 8px; }
+@media (hover: none) { .mtree .mt-icon, .mtree .mt-grip { opacity: 1; } }
 .ep-list { list-style: none; padding: 0; margin: 0 0 12px; }
 .ep-list button { display: flex; width: 100%; justify-content: space-between; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; margin-bottom: 6px; }
 .ep-list small { color: var(--muted); }
+
+/* ---- メモの欄 ---- */
+
+/* ---- プレビュー ---- */
+.preview { width: min(1180px, calc(100vw - 32px)); height: min(88vh, 900px); padding: 0; border-radius: 14px; background: var(--panel); color: var(--ink); overflow: hidden; }
+.preview[open] { display: flex; flex-direction: column; }
+.preview-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.preview-heading { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: transparent; padding: 4px 10px; font-size: 13px; cursor: pointer; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--ink); color: var(--bg); }
+.preview-page { flex: 1; overflow: auto; background: #fbf8f1; color: #1d1a16; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .preview-page { background: #1f1c18; color: #ece4d6; } }
+.novel { font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif; }
+.novel h2 { font-size: 1.25em; font-weight: 700; margin: 0 0 1.2em; }
+.novel p { margin: 0; text-align: justify; }
+.novel p.blank { height: 1em; }
+.novel section + section { margin-top: 3em; }
+.novel ruby rt { font-size: .5em; }
+.size-s .novel { font-size: 15px; }
+.size-m .novel { font-size: 18px; }
+.size-l .novel { font-size: 22px; }
+/* 横書き: 1行は40字くらい */
+.preview-page.yoko .novel { max-width: 40em; margin: 0 auto; padding: 3em 1.5em; line-height: 2; }
+/* 縦書き: 右から左へ。高さはモーダルに合わせ、横にスクロール */
+.preview-page.tate { overflow-x: auto; overflow-y: hidden; }
+.preview-page.tate .novel { writing-mode: vertical-rl; text-orientation: mixed; height: 100%; padding: 2.5em 3em; line-height: 1.9; box-sizing: border-box; }
+.preview-page.tate .novel section + section { margin-top: 0; margin-right: 0; margin-left: 0; padding-right: 0; }
+.preview-page.tate .novel section { margin-left: 3em; }
+.preview-page.tate .novel h2 { margin: 0 0 0 1.5em; }
+.preview-page.tate .novel p.blank { height: auto; width: 1em; }
+.tcy { text-combine-upright: all; -webkit-text-combine: horizontal; }
 
 /* ---- 伏線 ---- */
 .fs-list { display: flex; flex-direction: column; gap: 10px; }
@@ -370,6 +438,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   .progress .segs { flex: 1 1 100%; max-width: none !important; }
   .board-hint { display: none; }
   .map-layout { grid-template-columns: 1fr; }
+  .preview { height: calc(100svh - 24px); width: calc(100vw - 16px); }
+  .preview-heading { max-width: 100%; flex-basis: 100%; }
   .cf-grid { grid-template-columns: 1fr 1fr; }
   .dock-bar, .dock-body { padding-left: 12px; padding-right: 12px; }
   .gantt .g-label { max-width: 120px; }

@@ -43,6 +43,12 @@ export const updateChapterAction = async (chapterId: string, input: { title?: st
 export const moveChapterAction = async (chapterId: string, dir: 'up' | 'down') =>
   run((u) => data.moveChapter(u, chapterId, dir).then(() => null));
 
+export const moveChapterToAction = async (chapterId: string, act: number, beforeId: string | null) =>
+  run((u) => data.moveChapterTo(u, chapterId, act, beforeId).then(() => null));
+
+export const moveEpisodeToAction = async (id: string, chapterId: string, beforeId: string | null) =>
+  run((u) => data.moveEpisodeTo(u, id, chapterId, beforeId).then(() => null));
+
 export const deleteChapterAction = async (chapterId: string) =>
   run((u) => data.deleteChapter(u, chapterId).then(() => null));
 

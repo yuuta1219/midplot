@@ -1,12 +1,14 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  createChapterAction, createEpisodeAction, deleteChapterAction, deleteEpisodeAction, moveChapterAction, moveEpisodeAction,
-  updateChapterAction, updateEpisodeAction,
+  createChapterAction, createEpisodeAction, deleteChapterAction, deleteEpisodeAction, moveChapterAction, moveChapterToAction,
+  moveEpisodeAction, moveEpisodeToAction, updateChapterAction, updateEpisodeAction,
 } from '@/app/actions';
-import { ACTS, BEATS } from '@/lib/beats';
+import { BEATS, SECTIONS, actName } from '@/lib/beats';
 import type { PlotFull } from '@/lib/types';
 import { AutoTextarea, flash, toast, useDebounced, useLatest, usePlotSync } from './common';
+import { ManuscriptTree } from './ManuscriptTree';
+import { PreviewDialog, type PreviewSection } from './PreviewDialog';
 
 type Episode = { id: string; chapterId: string; title: string; body: string; beatNo: number | null; updatedAt: string; act: number };
 type Sel = { type: 'episode'; id: string } | { type: 'chapter'; id: string } | null;
@@ -77,23 +79,69 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
     if (!dirty.has('body') && latest.body !== cur.body) requestAnimationFrame(() => flash(document.querySelector('.manuscript')));
   });
 
-  const addChapter = async (act: number) => {
-    const title = prompt(`${ACTS[act - 1].name}に作る章の名前`, `第${chapters.length + 1}章`);
-    if (!title) return;
+  const addChapter = async (act: number, title: string) => {
     const r = await createChapterAction(plotId, title, act);
     if (!r.ok) return toast(r.error);
     await refresh();
     setSel({ type: 'chapter', id: r.value });
   };
 
-  const addEpisode = async (chapterId: string) => {
-    const n = (chapters.find((c) => c.id === chapterId)?.episodes.length ?? 0) + 1;
-    const title = prompt('話の名前', `第${n}話`);
-    if (!title) return;
+  const addEpisode = async (chapterId: string, title: string) => {
     const r = await createEpisodeAction(chapterId, title);
     if (!r.ok) return toast(r.error);
     await refresh();
     setSel({ type: 'episode', id: r.value });
+  };
+
+  /** 画面の上ですぐ動かしてから保存する */
+  const moveChapterTo = async (id: string, act: number, before: string | null) => {
+    setChapters((list) => {
+      const moving = list.find((c) => c.id === id);
+      if (!moving) return list;
+      const rest = list.filter((c) => c.id !== id);
+      const lane = rest.filter((c) => c.act === act);
+      const at = before ? lane.findIndex((c) => c.id === before) : lane.length;
+      lane.splice(at < 0 ? lane.length : at, 0, { ...moving, act });
+      const pos = new Map(lane.map((c, i) => [c.id, i + 1]));
+      return [...rest.filter((c) => c.act !== act), ...lane].map((c) => (pos.has(c.id) ? { ...c, position: pos.get(c.id)! } : c))
+        .sort((x, y) => x.act - y.act || x.position - y.position);
+    });
+    const r = await moveChapterToAction(id, act, before);
+    if (!r.ok) toast(r.error); else toast('動かした');
+    refresh();
+  };
+
+  const moveEpisodeTo = async (id: string, chapterId: string, before: string | null) => {
+    setChapters((list) => {
+      const moving = list.flatMap((c) => c.episodes).find((e) => e.id === id);
+      if (!moving) return list;
+      return list.map((c) => {
+        const eps = c.episodes.filter((e) => e.id !== id);
+        if (c.id !== chapterId) return { ...c, episodes: eps };
+        const at = before ? eps.findIndex((e) => e.id === before) : eps.length;
+        eps.splice(at < 0 ? eps.length : at, 0, { ...moving, chapterId });
+        return { ...c, episodes: eps };
+      });
+    });
+    const r = await moveEpisodeToAction(id, chapterId, before);
+    if (!r.ok) toast(r.error); else toast('動かした');
+    if (epRef.current?.id === id) setEp((cur) => (cur ? { ...cur, chapterId } : cur));
+    refresh();
+  };
+
+  const [preview, setPreview] = useState<{ scope: 'episode' | 'chapter'; heading: string; sections: PreviewSection[] } | null>(null);
+  const openPreview = async (scope: 'episode' | 'chapter') => {
+    const cur = epRef.current;
+    const chapterId = cur?.chapterId ?? (sel?.type === 'chapter' ? sel.id : null);
+    const chap = chapters.find((c) => c.id === chapterId);
+    if (scope === 'episode' && cur) {
+      setPreview({ scope, heading: chap && chap.title !== cur.title ? `${chap.title} / ${cur.title}` : cur.title, sections: [{ title: cur.title, body: cur.body }] });
+      return;
+    }
+    if (!chap) return;
+    // 章まるごと: 中の話を順に読みこむ（いま開いている話は、打っている途中の内容を使う）
+    const bodies = await Promise.all(chap.episodes.map(async (e) => (e.id === cur?.id ? cur : await load(e.id))));
+    setPreview({ scope: 'chapter', heading: chap.title, sections: bodies.filter(Boolean).map((e) => ({ title: e!.title, body: e!.body })) });
   };
 
   const selChapter = sel?.type === 'chapter' ? chapters.find((c) => c.id === sel.id) ?? null : null;
@@ -103,39 +151,15 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
   return (
     <main className="page" style={{ paddingTop: 20 }}>
       <div className="writer">
-        <aside className="toc tree">
-          {ACTS.map((a) => {
-            const list = chapters.filter((c) => c.act === a.act);
-            return (
-              <section key={a.act} className={`tree-act a${a.act}`}>
-                <h3>{a.name}</h3>
-                {list.map((c) => (
-                  <div key={c.id} className="tree-ch">
-                    <button className={`tree-ch-title${sel?.type === 'chapter' && sel.id === c.id ? ' on' : ''}`} onClick={() => setSel({ type: 'chapter', id: c.id })}>
-                      <span className="folder">▾</span>{c.title}<small>{c.episodes.length}話・{c.chars.toLocaleString()}字</small>
-                    </button>
-                    <ol>
-                      {c.episodes.map((e) => (
-                        <li key={e.id}>
-                          <button className={sel?.type === 'episode' && sel.id === e.id ? 'on' : ''} onClick={() => setSel({ type: 'episode', id: e.id })}>
-                            {e.title}
-                            <small>{e.beatNo ? `${e.beatNo}. ${BEATS[e.beatNo - 1].name}・` : ''}{e.chars.toLocaleString()}字</small>
-                          </button>
-                        </li>
-                      ))}
-                      <li><button className="add-ep" onClick={() => addEpisode(c.id)}>＋ 話</button></li>
-                    </ol>
-                  </div>
-                ))}
-                <button className="add-ch" onClick={() => addChapter(a.act)}>＋ 章</button>
-              </section>
-            );
-          })}
+        <aside className="toc">
+          <ManuscriptTree chapters={chapters} sel={sel} onSelect={setSel}
+            onCreateChapter={addChapter} onCreateEpisode={addEpisode}
+            onMoveChapter={moveChapterTo} onMoveEpisode={moveEpisodeTo} />
         </aside>
 
         {ep && epChapter ? (
           <article className="manuscript">
-            <div className="crumb" style={{ marginBottom: 4 }}>{ACTS[epChapter.act - 1].name} / {epChapter.title}</div>
+            <div className="crumb" style={{ marginBottom: 4 }}>{actName(epChapter.act)} / {epChapter.title}</div>
             <input className="chapter-title" value={ep.title}
               onChange={(e) => { setEp({ ...ep, title: e.target.value }); dirty.add('title'); save('title'); }} />
             <div className="meta-row">
@@ -158,7 +182,7 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
                   setEp({ ...ep, chapterId: e.target.value });
                   refresh();
                 }}>
-                {ACTS.map((a) => (
+                {SECTIONS.map((a) => (
                   <optgroup key={a.act} label={a.name}>
                     {chapters.filter((c) => c.act === a.act).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
                   </optgroup>
@@ -167,6 +191,7 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
               <span>{[...ep.body].length.toLocaleString()}字</span>
               {here.map((f) => <span key={f.id} className="chip">{f.plantChapterId === ep.chapterId ? '張る' : '回収'}: {f.title}</span>)}
               <span className="grow" />
+              <button className="btn small" onClick={() => openPreview('episode')}>プレビュー</button>
               <button className="btn small ghost" onClick={async () => { await moveEpisodeAction(ep.id, 'up'); refresh(); }} aria-label="上へ">↑</button>
               <button className="btn small ghost" onClick={async () => { await moveEpisodeAction(ep.id, 'down'); refresh(); }} aria-label="下へ">↓</button>
               <button className="btn small danger" onClick={async () => {
@@ -188,10 +213,11 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
             <div className="meta-row">
               <select className="mini" value={selChapter.act} aria-label="幕"
                 onChange={async (e) => { const r = await updateChapterAction(selChapter.id, { act: Number(e.target.value) }); toast(r.ok ? '幕を移した' : r.error); refresh(); }}>
-                {ACTS.map((a) => <option key={a.act} value={a.act}>{a.name}</option>)}
+                {SECTIONS.map((a) => <option key={a.act} value={a.act}>{a.name}</option>)}
               </select>
               <span>{selChapter.episodes.length}話・{selChapter.chars.toLocaleString()}字</span>
               <span className="grow" />
+              {selChapter.episodes.length > 0 && <button className="btn small" onClick={() => openPreview('chapter')}>プレビュー</button>}
               <button className="btn small ghost" onClick={async () => { await moveChapterAction(selChapter.id, 'up'); refresh(); }} aria-label="上へ">↑</button>
               <button className="btn small ghost" onClick={async () => { await moveChapterAction(selChapter.id, 'down'); refresh(); }} aria-label="下へ">↓</button>
               <button className="btn small danger" onClick={async () => {
@@ -206,14 +232,16 @@ export function ChaptersWriter({ initial, initialEpisodeId }: { initial: PlotFul
                 <li key={e.id}><button onClick={() => setSel({ type: 'episode', id: e.id })}>第{i + 1}話　{e.title}<small>{e.chars.toLocaleString()}字</small></button></li>
               ))}
             </ol>
-            <button className="btn small" onClick={() => addEpisode(selChapter.id)}>＋ この章に話を足す</button>
+            <button className="mt-add ep" style={{ marginLeft: 0 }} onClick={() => { const t = `第${selChapter.episodes.length + 1}話`; addEpisode(selChapter.id, t); }}><i>＋</i>この章に話を書く</button>
           </article>
         ) : (
           <div className="empty panel">
-            <p>左の「＋ 章」で幕の下に章を作って、章の中に「＋ 話」で本文を書く。話が1つだけなら、章＝本文として使える。</p>
+            <p>左の「第一幕に章を作る」で章を作って、章の中の「話を書く」で本文を書く。話が1つだけなら、章＝本文として使える。章も話もドラッグで動かせる。</p>
           </div>
         )}
       </div>
+      <PreviewDialog open={Boolean(preview)} heading={preview?.heading ?? ''} sections={preview?.sections ?? []}
+        scope={preview?.scope ?? 'episode'} onScope={(sc) => openPreview(sc)} onClose={() => setPreview(null)} />
     </main>
   );
 }
