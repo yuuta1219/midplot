@@ -24,6 +24,7 @@ npm run dev                  # → http://localhost:3000
 ```
 `npm run dev` は、DB（PGlite を Postgres サーバーとして 127.0.0.1:5433 で）→ マイグレーション → Next の順に起動する。
 DB のデータは `.data/pglite`。Google の設定がなくても、ローカルでは「開発用ログイン」で入れる。
+開発サーバーも DB もこの Mac の中（127.0.0.1）だけで待つので、同じ Wi-Fi のほかの機器からは開けない。
 
 ### Google ログイン
 Google Cloud Console で OAuth クライアント（ウェブアプリ）を作って、`.env.local` に入れる。
