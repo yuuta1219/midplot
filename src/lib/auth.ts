@@ -15,6 +15,7 @@ export const auth = betterAuth({
   socialProviders: googleEnabled
     ? { google: { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! } }
     : {},
-  emailAndPassword: { enabled: devLoginEnabled },
+  // メアドとパスワードだけで登録できる（メールの確認はしない）
+  emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
   plugins: [nextCookies()],
 });

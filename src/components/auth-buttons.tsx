@@ -21,24 +21,57 @@ export function LoginButtons({ google, dev }: { google: boolean; dev: boolean })
     router.refresh();
   };
 
+  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    const { error } = mode === 'in'
+      ? await authClient.signIn.email({ email, password })
+      : await authClient.signUp.email({ email, password, name: email.split('@')[0] });
+    setBusy(false);
+    if (error) return setErr(authError(error, mode));
+    router.push('/plots');
+    router.refresh();
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
-      {google ? (
-        <button className="btn primary" style={{ padding: '10px 22px' }}
-          onClick={() => authClient.signIn.social({ provider: 'google', callbackURL: '/plots' })}>
-          Google でログイン
-        </button>
-      ) : (
-        <p className="muted" style={{ fontSize: 13, margin: 0 }}>Google ログインはまだ設定されていない（.env.local の GOOGLE_CLIENT_ID）</p>
+    <div className="login">
+      <div className="seg">
+        <button type="button" className={mode === 'in' ? 'on' : ''} onClick={() => { setMode('in'); setErr(''); }}>ログイン</button>
+        <button type="button" className={mode === 'up' ? 'on' : ''} onClick={() => { setMode('up'); setErr(''); }}>新しく登録</button>
+      </div>
+      <form className="login-form" onSubmit={submit}>
+        <label><span>メールアドレス</span>
+          <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label><span>パスワード{mode === 'up' && <span className="muted">（8文字以上）</span>}</span>
+          <input type="password" required minLength={8} autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <button className="btn primary" disabled={busy}>{mode === 'in' ? 'ログイン' : '登録してはじめる'}</button>
+      </form>
+      {google && (
+        <button className="btn ghost" onClick={() => authClient.signIn.social({ provider: 'google', callbackURL: '/plots' })}>Google でログイン</button>
       )}
       {dev && (
-        <button className="btn ghost" onClick={devLogin} disabled={busy}>
-          開発用ログイン（ローカルだけ）
-        </button>
+        <button className="btn ghost small" onClick={devLogin} disabled={busy}>開発用ログイン（ローカルだけ）</button>
       )}
       {err && <p className="err">{err}</p>}
     </div>
   );
+}
+
+function authError(error: { code?: string; message?: string; status?: number }, mode: 'in' | 'up') {
+  const code = error.code ?? '';
+  if (code.includes('INVALID_EMAIL_OR_PASSWORD')) return 'メールアドレスかパスワードがちがう';
+  if (code.includes('USER_ALREADY_EXISTS')) return 'このメールアドレスはもう登録されている。「ログイン」から入ってください';
+  if (code.includes('PASSWORD_TOO_SHORT')) return 'パスワードは8文字以上にしてください';
+  if (error.status === 429) return '試す回数が多すぎる。少し待ってからもう一度';
+  return error.message ?? (mode === 'in' ? 'ログインできなかった' : '登録できなかった');
 }
 
 export function SignOutButton() {
