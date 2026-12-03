@@ -77,5 +77,14 @@ npm run typecheck && npm run lint
 ```
 
 ## まだやっていないこと
-- 本番公開（Vercel ＋ Neon）。`DATABASE_URL` を Neon の接続文字列にすれば同じコードで動く想定
 - OAuth での MCP 接続（claude.ai / Desktop のコネクタからログインだけでつなぐ）
+
+## 本番
+
+- URL: https://midplot-iota.vercel.app （Vercel の midplot プロジェクト、地域は sin1）
+- DB: Neon（Vercel の連携で作った midplot-db、無料プラン 0.5GB）。接続情報は Vercel の環境変数 `DATABASE_URL`
+- ログイン: メールアドレス＋パスワード（メール確認なし）。開発用ログインは本番では出ない
+- プラン: `user.plan` が `free`（プロット1つまで）か `pro`（無制限）。上限は `src/lib/data.ts` の `PLOT_LIMITS`
+- スキーマを変えたら、デプロイの前に Neon にもマイグレーションを当てる:
+  `vercel env pull /tmp/x.env --environment production` → `DATABASE_URL=<DATABASE_URL_UNPOOLED> npx drizzle-kit migrate`
+- デプロイ: `vercel deploy --prod`（本人が言ったときだけ）
