@@ -584,3 +584,4 @@ body.has-dock.dock-open { padding-bottom: calc(min(44vh, 420px) + 60px); }
   .fs { grid-template-columns: auto 1fr; }
   .fs > :last-child { grid-column: 2; }
 }
+.quota-note { font-size: 13px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 6px 10px; }

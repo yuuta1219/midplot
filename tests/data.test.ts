@@ -183,4 +183,14 @@ describe('シーンカード', () => {
     await expect(data.updateScene(b, s.id, { title: 'y' })).rejects.toThrow(data.NotFoundError);
     await expect(data.moveScene(b, s.id, 1)).rejects.toThrow(data.NotFoundError);
   });
+
+  it('無料プランはプロット1つまで（消せばまた作れる）', async () => {
+    const u = await makeUser('free1', 'free');
+    expect(await data.plotQuota(u)).toMatchObject({ plan: 'free', limit: 1, used: 0, canCreate: true });
+    const p = await data.createPlot(u, { title: 'ひとつめ' });
+    await expect(data.createPlot(u, { title: 'ふたつめ' })).rejects.toThrow(/1つまで/);
+    expect((await data.plotQuota(u)).canCreate).toBe(false);
+    await data.deletePlot(u, p.id);
+    await data.createPlot(u, { title: 'つくりなおし' });
+  });
 });

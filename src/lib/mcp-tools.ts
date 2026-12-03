@@ -98,7 +98,7 @@ export function registerTools(server: Server, userId: string) {
     return out.join('\n');
   }, true);
 
-  tool('create_plot', '新しいプロットを作る（15ビートは空で用意される）', z.object({ title: z.string(), logline: z.string().optional() }), async (a) => {
+  tool('create_plot', '新しいプロットを作る（15ビートは空で用意される）。無料プランは1人1つまでで、上限ならエラーになる', z.object({ title: z.string(), logline: z.string().optional() }), async (a) => {
     const p = await data.createPlot(userId, a);
     return `作った: ${p.title} id=${p.id}\n画面: ${appUrl()}/plots/${p.id}`;
   });

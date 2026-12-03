@@ -1,11 +1,11 @@
 // データの読み書きはすべてここを通す（画面の Server Action も MCP も）。
 // どの関数も userId を受けとって、その人のプロットかを確かめる。
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { BEATS, findBeat } from './beats';
 
-const { plots, beats, chapters, episodes, foreshadows, scenes, apiTokens, characters, sceneCharacters, beatCharacters } = schema;
+const { user, plots, beats, chapters, episodes, foreshadows, scenes, apiTokens, characters, sceneCharacters, beatCharacters } = schema;
 
 export class NotFoundError extends Error {}
 export class InputError extends Error {}
@@ -46,9 +46,23 @@ export async function getPlot(userId: string, plotId: string): Promise<Plot> {
   return p;
 }
 
+/** プランごとに作れるプロットの数 */
+export const PLOT_LIMITS: Record<string, number> = { free: 1, pro: Infinity };
+
+/** その人が作れるプロットの数と、いま持っている数 */
+export async function plotQuota(userId: string) {
+  const [u] = await db().select({ plan: user.plan }).from(user).where(eq(user.id, userId));
+  const plan = u?.plan ?? 'free';
+  const [{ n }] = await db().select({ n: count() }).from(plots).where(eq(plots.userId, userId));
+  const limit = PLOT_LIMITS[plan] ?? PLOT_LIMITS.free;
+  return { plan, limit, used: n, canCreate: n < limit };
+}
+
 export async function createPlot(userId: string, input: { title: string; logline?: string }) {
   const title = input.title?.trim();
   if (!title) throw new InputError('タイトルを入れて');
+  const q = await plotQuota(userId);
+  if (!q.canCreate) throw new InputError(`無料プランで作れるプロットは${q.limit}つまで。いまのプロットを消すと新しく作れる`);
   const id = randomUUID();
   await db().insert(plots).values({ id, userId, title, logline: input.logline?.trim() ?? '' });
   await db().insert(beats).values(BEATS.map((b) => ({ plotId: id, no: b.no, text: '' })));

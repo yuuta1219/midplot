@@ -9,6 +9,8 @@ export const user = pgTable('user', {
   email: text().notNull().unique(),
   emailVerified: boolean().notNull().default(false),
   image: text(),
+  /** 'free'（プロット1つまで）か 'pro'（無制限） */
+  plan: text().notNull().default('free'),
   createdAt: now(),
   updatedAt: now(),
 });

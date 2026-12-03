@@ -17,5 +17,7 @@ export const auth = betterAuth({
     : {},
   // メアドとパスワードだけで登録できる（メールの確認はしない）
   emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
+  // プラン。登録する人が自分で決めることはできない（input: false）
+  user: { additionalFields: { plan: { type: 'string', required: false, defaultValue: 'free', input: false } } },
   plugins: [nextCookies()],
 });

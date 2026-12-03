@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { NewPlotForm } from '@/components/NewPlotForm';
 import { TopBar } from '@/components/TopBar';
-import { listPlots } from '@/lib/data';
+import { listPlots, plotQuota } from '@/lib/data';
 import { requireUser } from '@/lib/session';
 
 export default async function PlotsPage() {
   const user = await requireUser();
-  const plots = await listPlots(user.id);
+  const [plots, quota] = await Promise.all([listPlots(user.id), plotQuota(user.id)]);
   return (
     <>
       <TopBar user={user} />
@@ -14,7 +14,9 @@ export default async function PlotsPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
           <h1 style={{ margin: 0, fontSize: 24 }}>プロット</h1>
           <div style={{ flex: 1 }} />
-          <NewPlotForm />
+          {quota.canCreate
+            ? <NewPlotForm />
+            : <span className="quota-note">無料プランはプロット{quota.limit}つまで</span>}
         </div>
         {plots.length === 0 ? (
           <div className="empty">
