@@ -1,4 +1,5 @@
 // MCP のツール。どれも「つないだ人（userId）」のデータだけを触る
+import { appUrl } from './app-url';
 import { z } from 'zod';
 import { ACTS, BEATS, MEMO_ACT, SECTIONS, actName, beatLabel } from './beats';
 import * as ch from './characters';
@@ -13,7 +14,6 @@ type Server = {
   ) => unknown;
 };
 
-const appUrl = () => (process.env.BETTER_AUTH_URL || 'http://localhost:3000').replace(/\/$/, '');
 
 const plotId = z.string().describe('プロットの id（list_plots でわかる）');
 const chapterId = z.string().describe('章の id（list_chapters / read_plot でわかる）');

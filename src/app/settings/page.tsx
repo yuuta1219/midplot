@@ -1,4 +1,5 @@
 import { TokensPanel } from '@/components/TokensPanel';
+import { appUrl } from '@/lib/app-url';
 import { TopBar } from '@/components/TopBar';
 import { listTokens } from '@/lib/data';
 import { requireUser } from '@/lib/session';
@@ -6,7 +7,7 @@ import { requireUser } from '@/lib/session';
 export default async function SettingsPage() {
   const user = await requireUser();
   const tokens = await listTokens(user.id);
-  const mcpUrl = `${(process.env.BETTER_AUTH_URL || 'http://localhost:3000').replace(/\/$/, '')}/api/mcp`;
+  const mcpUrl = `${appUrl()}/api/mcp`;
   return (
     <>
       <TopBar user={user} />
