@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { NewPlotForm } from '@/components/NewPlotForm';
+import { SiteFooter } from '@/components/SiteFooter';
 import { TopBar } from '@/components/TopBar';
 import { listPlots, plotQuota } from '@/lib/data';
 import { requireUser } from '@/lib/session';
@@ -38,6 +39,7 @@ export default async function PlotsPage() {
           </div>
         )}
       </main>
+      <SiteFooter />
     </>
   );
 }

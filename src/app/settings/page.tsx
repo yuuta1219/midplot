@@ -1,5 +1,6 @@
 import { TokensPanel } from '@/components/TokensPanel';
 import { appUrl } from '@/lib/app-url';
+import { SiteFooter } from '@/components/SiteFooter';
 import { TopBar } from '@/components/TopBar';
 import { listTokens } from '@/lib/data';
 import { requireUser } from '@/lib/session';
@@ -18,6 +19,7 @@ export default async function SettingsPage() {
         </p>
         <TokensPanel mcpUrl={mcpUrl} initial={JSON.parse(JSON.stringify(tokens))} />
       </main>
+      <SiteFooter />
     </>
   );
 }
