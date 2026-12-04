@@ -7,10 +7,10 @@ export async function getUser() {
   return s?.user ?? null;
 }
 
-/** ログインしていなければトップへ */
+/** ログインしていなければログイン画面へ */
 export async function requireUser() {
   const u = await getUser();
-  if (!u) redirect('/');
+  if (!u) redirect('/login');
   return u;
 }
 

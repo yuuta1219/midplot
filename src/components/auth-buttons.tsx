@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 
-export function LoginButtons({ google, dev }: { google: boolean; dev: boolean }) {
+export function LoginButtons({ google, dev, initialMode = 'in' }: { google: boolean; dev: boolean; initialMode?: 'in' | 'up' }) {
   const router = useRouter();
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,7 +21,7 @@ export function LoginButtons({ google, dev }: { google: boolean; dev: boolean })
     router.refresh();
   };
 
-  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [mode, setMode] = useState<'in' | 'up'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
